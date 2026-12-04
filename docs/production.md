@@ -17,7 +17,7 @@ Inject the following into the API, dispatcher, migration process, and workers us
 | `SPECTRA_REDIS` | A private Redis `redis://` or `rediss://` URL, including any required credentials and database index. Use TLS, `ssl_cert_reqs=required`, and the provider's CA for production `rediss://`. |
 | `SPECTRA_SUPABASE_URL` | The HTTPS Supabase project origin, for example `https://PROJECT_REF.supabase.co`. Configure an ES256 or RS256 JWT signing key in that project. |
 | `SPECTRA_AUTH_AUDIENCE` | `authenticated` for standard Supabase user access tokens. |
-| `SPECTRA_ORIGINS` | Your exact web origin, without a path or trailing slash. The existing Site is `https://spectralab-rf-lab.akshaj-parig-0182.chatgpt.site`. |
+| `SPECTRA_ORIGINS` | Your exact web origin, without a path or trailing slash. For example, `https://spectralab.example`. |
 | `SPECTRA_ARTIFACTS` | A writable staging directory, also the persistent artifact root if the S3 adapter is disabled. A filesystem deployment must mount the same persistent path on the API and every worker. |
 | `SPECTRA_S3_BUCKET` | Optional name of an existing private bucket. Enable S3 only after validating provider support for conditional `PutObject`. |
 | `SPECTRA_S3_ENDPOINT` | Optional HTTPS endpoint for S3-compatible providers. Omit for AWS S3. |

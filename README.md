@@ -22,16 +22,22 @@ In another terminal run `pnpm dev` and visit [the workspace](http://127.0.0.1:30
 
 Docker Compose starts PostgreSQL, Redis, an outbox dispatcher, a Celery CPU worker, the API, and the static web client. Run `docker compose up --build` from the root and visit the same workspace. Compose initializes the development workspace and binds published ports to loopback.
 
-## Reproduce the evaluated pilot
+## Audit the historical pilot or train a new model
+
+The historical browser pilot is bundled in `public/pilot/`. To replay its recorded predictions and metrics, extract the original pilot artifacts and point the audit at the archived `pilot-42` directory.
 
 ```sh
-uv run python -m packages.rf_core train --config configs/pilot.json --output artifacts/pilot-42 --public public/pilot
-uv run python -c 'from services.api.reports import reports; reports("artifacts/pilot-42","artifacts/pilot-report")'
-cp artifacts/pilot-report/report.pdf public/pilot/report.pdf
-pnpm build
+uv run python -m scripts.audit_pilot /path/to/pilot-42 --output artifacts/pilot-audit
 ```
 
-Choose a fresh output path for each run. The CLI accepts JSON and YAML configs. Use `uv run python -m packages.rf_core infer artifacts/pilot-42 dae-estimated BPSK-0000:-12` to run a saved sample through the same Python implementation used by the API. Use a sample ID in the generated `samples.json`.
+To generate a fresh pilot using the current simulator and training code, run:
+
+```sh
+uv run python -m packages.rf_core train --config configs/pilot.json --output artifacts/new-pilot
+uv run python -c 'from services.api.reports import reports; reports("artifacts/new-pilot","artifacts/new-pilot-report")'
+```
+
+Choose a fresh output path for each run. For CLI inference, use `uv run python -m packages.rf_core infer artifacts/new-pilot dae-estimated BPSK-0000:-12` with an example ID listed in the new run's `samples.json`.
 
 ## Verification
 

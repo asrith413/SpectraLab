@@ -12,3 +12,4 @@ test-results/
 .next-dev/
 playwright-report/
 next-env.d.ts
+/.openai/hosting.json
