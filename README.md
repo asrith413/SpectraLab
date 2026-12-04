@@ -55,6 +55,7 @@ Playwright creates an isolated temporary workspace and starts its own API on por
 
 ## Handoff
 
+- [Teammate guide](docs/SpectraLab_Teammate_Guide.txt)
 - [Architecture and deployment](docs/architecture.md)
 - [Data and methodology](docs/methodology.md)
 - [Verification results and limits](docs/verification.md)
@@ -66,7 +67,7 @@ The hosted app runs the frozen pilot in your browser. The research workspace con
 
 The historical 8PSK browser pilot remains available in Detection Lab. The independent CPU matrix compares AE, DAE, and supervised known-class CNN confidence under global, nominal-SNR, and estimated-SNR calibration. The website's **Confirmation study** view reads the frozen export under `public/study/`.
 
-Use the implementation at `d3254d137ff7550d6f78f593a107e5b5b6c518c6` or a revision with the same scientific source and lock digests. Run from a Git checkout so the freeze records an actual revision. Keep the protocol, dependency lock, and study implementation committed before freezing. With an extracted source archive, initialize a local Git repository and commit the extracted files first. Your replay records the local revision and the same scientific source checksums.
+Use this public repository’s source snapshot, or a revision with the same scientific source and lock digests. The original study revision and digests are recorded in [the study documentation](docs/confirmation-study.md). Run from a Git checkout so the freeze records an actual revision. Keep the protocol, dependency lock, and study implementation committed before freezing. With an extracted source archive, initialize a local Git repository and commit the extracted files first. Your replay records the local revision and the same scientific source checksums.
 
 ```sh
 uv sync --frozen

@@ -1,0 +1,250 @@
+SpectraLab | Team guide
+Project overview, evaluation results, and setup
+3 December 2026 | ANN PBL, 5th semester
+
+1. THE PROJECT IN ONE MINUTE
+
+SpectraLab is a web-based research tool for testing whether a radio signal uses a familiar
+modulation or a modulation left out of model training. The central question is whether a model
+can distinguish an unfamiliar modulation from a familiar one distorted by noise.
+
+The tool generates repeatable radio-frequency (RF) signals, applies controlled noise, and
+compares three approaches for scoring how unusual a received signal looks. The website lets us
+inspect waveforms, change simulated noise, run a detector, and compare how often each approach
+catches unknown signals or incorrectly flags known ones.
+
+The main research finding is that denoising and unknown detection are different tasks. Our
+denoising autoencoder produced waveforms closer to their clean references. Its anomaly scores
+still ranked familiar and unfamiliar modulations near chance. The supervised CNN baseline varied
+considerably by held-out modulation. The controlled test helps identify when reconstruction and confidence scores fail to flag
+unfamiliar modulations.
+
+2. THE BASIC IDEAS
+
+- Modulation is the way a transmitter encodes information onto a signal. BPSK and QPSK use
+  different phase choices. QAM uses combinations of amplitude and phase.
+- I/Q samples are two real numbers that represent one complex baseband sample. The I and Q
+  traces show its two components over time. Each detector input contains 128 complex samples,
+  represented as a 2 × 128 array.
+- Signal-to-noise ratio (SNR) expresses signal power relative to noise power, in decibels. Lower
+  SNR means a noisier observation. SpectraLab shows the nominal SNR requested for the
+  simulation, the realized SNR measured in that short window, and the estimated SNR produced by
+  a separate model.
+- Open-set detection means the model can flag a sample as unfamiliar even though it was trained
+  on a fixed set of modulation classes. Here “unknown” means a modulation excluded from training
+  under the chosen experiment protocol.
+- An anomaly score measures how unusual a sample looks to a particular detector. A sample is
+  flagged only when its score is strictly greater than the selected threshold. A flag represents
+  the model’s uncertainty about modulation and can be incorrect.
+
+3. HOW A SIGNAL BECOMES A DECISION
+
+Generate symbols → shape the waveform → apply channel effects → add noise →
+normalize the I/Q window → calculate a score → apply a calibrated threshold.
+
+The generator starts with digital modulation symbols and shapes the baseband waveform at four
+samples per symbol and 200,000 samples per second. It includes controlled gain, carrier phase
+and frequency offsets, then adds Gaussian noise to I and Q. The simulator keeps the matching
+pre-noise waveform as a reference. The detector scores the received window. The reference is
+available for training a denoiser and evaluating reconstruction quality.
+
+Both the input and the aligned reference are divided by the received window’s root-mean-square
+magnitude. This keeps the pair on the same scale. During model development, all windows from the
+same source stay in one partition, including its different noise levels. The four partitions
+serve separate purposes.
+
+1. Training fits the model weights.
+2. Model validation selects a checkpoint and is separate from calibration.
+3. Known-only calibration sets the threshold using familiar signals.
+4. Final testing measures detection on held-out samples from known classes and from the unknown
+class.
+
+For a nominal false-positive target of 10%, the system sets the cut at the upper empirical 90th
+percentile of known calibration scores. This is a target set during calibration. The observed
+false-positive rate comes from the separate test data.
+
+- Global calibration uses a single threshold for all windows.
+- Nominal-SNR calibration uses the simulator’s target SNR. This is the oracle comparison because
+  the simulation supplies that value.
+- Estimated-SNR calibration uses a frozen SNR estimator at both calibration and inference.
+  Missing, out-of-range, or poorly supported estimates fall back to the global threshold. The
+  interface indicates when a fallback is used.
+
+4. THE MODELS WE COMPARED
+
+AUTOENCODER (AE). The AE is trained to reconstruct the normalized noisy input. Its anomaly score
+is the mean squared difference between the received input and the reconstruction. The working
+hypothesis is that an unfamiliar modulation will leave a larger reconstruction residual.
+
+DENOISING AUTOENCODER (DAE). The DAE is trained to reconstruct the aligned pre-noise waveform
+from the noisy input. For detection we still score the difference between the received input and
+the reconstruction, so both autoencoders use the same operational scoring rule. As a separate
+metric, we measure the mean squared difference between the reconstruction and the reference.
+Removing noise can improve reference reconstruction and still leave a large residual against the
+received input.
+
+CNN CONFIDENCE BASELINE. A convolutional neural network (CNN) learns to classify the known
+modulations with labels. Its anomaly score is one minus its highest softmax score across the
+known classes. High values indicate low confidence among those classes. This quantity measures
+the classifier's confidence and is calibrated separately for rejection.
+
+5. THE EXPERIMENTS AND WHAT THEY FOUND
+
+HISTORICAL PILOT
+
+The first pilot used BPSK, QPSK, and 16QAM as known classes, with 8PSK held out. It used 3,060
+windows in total, including 720 final test windows. The audit replayed the saved checkpoints and
+reproduced the reported thresholds and metrics. The pilot’s raw-score AUROC was about 0.492 for
+AE and 0.493 for DAE. Residuals overlapped heavily and were strongly associated with noise
+level. The DAE lowered average reference reconstruction error by 22.5%.
+
+A later test found that an inherited QPSK expression applied the intended phase offset as a
+gain. We retained the pilot and an engineering rehearsal, corrected the symbol mapping, and
+generated fresh sources for the final confirmation runs. Cite the v2 confirmation for the main
+result.
+
+INDEPENDENT CONFIRMATION, VERSION 2
+
+The confirmation study used three random training seeds and three held-out classes, 4PAM, 16PSK,
+and 64QAM. The known classes remained BPSK, QPSK, and 16QAM. Each of the nine CPU runs evaluated
+the same three models and three threshold policies. Each model was trained for eight epochs per
+run. Each final test contained 768 windows, with 576 known and 192 unknown, drawn from 128
+source groups over six SNR levels from −12 to +18 dB. Known windows were shared across holdouts,
+and seeds within a holdout reused the same test windows. The numbers below are descriptive means
+across runs.
+
+Detector and threshold policy   Unknown recall   Known FPR   AUROC
+------------------------------------------------------------------
+AE, global                               11.0%       10.8%   0.499
+AE, nominal SNR                          10.6%       10.2%   0.499
+AE, estimated SNR                        10.6%       12.8%   0.499
+DAE, global                              10.5%       10.3%   0.497
+DAE, nominal SNR                          9.8%       10.0%   0.497
+DAE, estimated SNR                       10.0%       12.4%   0.497
+CNN confidence, global                    9.9%        8.0%   0.517
+CNN confidence, nominal SNR              10.8%        8.9%   0.517
+CNN confidence, estimated SNR            10.4%        8.4%   0.517
+
+HOW TO READ THE TABLE
+
+- Unknown recall is the share of held-out windows that the detector flagged. Higher is better.
+- Observed known false-positive rate (FPR) is the share of familiar windows incorrectly flagged.
+  Lower is better, especially when detection recall is similar.
+- Raw-score AUROC measures ranking. An AUROC of 0.50 is chance-level ranking. Changing a
+  threshold moves the recall/FPR operating point and leaves AUROC for the same raw scores
+  unchanged.
+- The reports also include average precision, per-SNR and per-class breakdowns, and source-group
+  bootstrap intervals. Resampling source groups accounts for related windows from each waveform
+  source.
+
+WHAT TO SAY IN A PRESENTATION
+
+The AE and DAE scored approximately 0.50 AUROC on the fresh synthetic study. The CNN averaged
+0.517, with individual runs ranging from 0.384 to 0.651. Estimated-SNR calibration brought
+observed FPR to 12.8% for AE and 12.4% for DAE against the 10% target, while recall stayed
+around 10%. DAE did reduce the reference reconstruction error by 19.8%, from 0.08830 to 0.07086.
+The results support a denoising benefit in this setting and leave effective unknown-modulation
+detection unestablished. Generalization to live radio captures still needs a separate
+evaluation.
+
+6. WHAT USERS CAN DO
+
+DETECTION LAB. Pick a bundled signal and model, change the noise, and run the detector. Inspect
+the I/Q traces or reconstruction and read the anomaly score, active threshold, prediction, and
+reason. Note which SNR value and threshold policy were used.
+
+SIGNAL EXPLORER. Browse signal windows and inspect the waveform, I/Q scatter, spectrum, and
+sample metadata.
+
+CONFIRMATION STUDY. Choose a held-out class, training seed, and detector condition. Compare
+unknown recall and observed FPR per SNR, inspect source-group counts and uncertainty, and export
+the frozen results. Use the historical view to revisit the original 8PSK pilot.
+
+RESEARCH WORKSPACE. With the backend running, upload a compatible dataset or generate synthetic
+samples, configure and launch CPU experiments, follow their progress, compare completed runs,
+and export reports. Detection Lab can save and reopen an immutable analysis. The workspace also
+supports small batch-inference jobs and CSV, JSON, and PDF exports where applicable.
+
+7. HOW THE SYSTEM IS BUILT
+
+The browser interface uses Next.js and TypeScript, with Tailwind CSS and Plotly charts. The
+frontend serves the demonstration and study from bundled artifacts. The demonstration computes
+inference in the browser using pre-trained weights.
+
+The backend uses FastAPI for the API, PyTorch and NumPy for signal processing and models,
+PostgreSQL to persist runs and progress, and Redis and Celery for the job queue and worker. A
+dispatcher places persisted jobs on the queue after the launch request completes. The worker
+trains models, reports progress, and publishes verified outputs. The backend stores immutable
+artifacts on a shared filesystem or, in a configured hosted deployment, private S3-compatible
+storage. The production configuration uses Supabase authentication and workspace membership
+checks.
+
+The core Python code is shared by the command line and backend. That helps prevent the browser
+dashboard, reports, and saved run artifacts from disagreeing about the scientific results.
+
+8. HOW TO TRY IT
+
+For a quick project demonstration, open Detection Lab, use an example, vary its SNR, and read
+the score and threshold together. Then open Confirmation Study and compare a reconstruction
+method with CNN confidence. The anomaly decision on a single example is illustrative. Use the
+study tables to discuss performance.
+
+To run the full workspace locally, start Docker and run these commands in a terminal.
+
+    git clone https://github.com/asrith413/SpectraLab.git
+    cd SpectraLab
+    docker compose up --build
+
+When services are ready, open http://127.0.0.1:3000/app/ and choose Experiments. Use the
+generated dataset, 80 sources per class and two epochs for a quick CPU run. Confirm the
+configuration and launch it. When it finishes, open the results and download a report. The
+README also describes a development setup without Docker and the commands for reproducing the
+full confirmation study. The local development identity is intended for loopback testing.
+
+9. STATUS, OWNERSHIP, AND WHAT REMAINS
+
+The private frontend release includes the browser demo and confirmation-study dashboard. The
+complete research workflow was tested on a local Linux CPU stack with separate API, worker,
+database, queue, and proxy processes. The release passed 14 Python tests and four browser
+workflows. The checks included job recovery, workspace isolation, reopening saved analyses, and
+maintaining agreement between the study data and exports.
+
+The hosted frontend still needs a connected backend for remote dataset uploads, training,
+private saved analyses, and live report generation. A production release of those capabilities
+requires a persistent API and worker, authenticated workspace access, and durable data and
+artifact storage. The local authentication tests used two test identities. Live Supabase and
+object-store integration, GPU execution, and real-capture detector performance remain open
+verification tasks.
+
+Suggested team split for a demo or extension
+
+- Frontend and demo owner walks through Detection Lab and the study dashboard.
+- ML and evaluation owner explains the train/validation/calibration/test split, model scores,
+  audit, and the negative result.
+- Backend and reproducibility owner runs the CPU smoke experiment and confirms that the same run
+  can be reopened and exported.
+
+10. WHERE TO FIND THE DETAILS
+
+- README.md covers setup, local testing, and experiment reproduction.
+- docs/methodology.md covers signal generation, normalization, and thresholds.
+- docs/pilot-audit.md explains how the original results were replayed.
+- docs/confirmation-study.md records the final protocol, findings and limitations.
+- docs/implementation-status.md and docs/production.md track delivery and deployment.
+- packages/rf_core/ contains the shared training and evaluation code.
+- services/api/ and services/worker/ contain the API and job processes.
+- public/study/ contains the frozen dashboard JSON, CSV metrics, and PDF report.
+
+The source snapshot was published on GitHub in commit 82c9aaf. The v2 confirmation protocol is
+in configs/confirmation-cpu-v2.json. See docs/confirmation-study.md for the original study
+revision and the frozen protocol and data digests.
+
+The repository includes the frozen JSON, CSV, and PDF. The separately retained confirmation
+archive bundles input manifests, weights, per-sample scores, calibration, training logs, and
+reports. Ask the project team for that archive if you need to replay the per-sample analysis.
+
+One-sentence takeaway
+
+SpectraLab makes noise-aware RF detection measurable and reproducible. In its controlled study,
+the denoising autoencoder improved signal reconstruction, while the tested scores provided weak
+separation between known and unknown modulation.
