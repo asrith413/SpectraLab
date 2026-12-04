@@ -1,0 +1,19 @@
+name: SpectraLab checks
+on: [push, pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: uv sync --frozen
+      - run: pnpm install --frozen-lockfile
+      - run: uv run python -m services.api.openapi > packages/api_client/openapi.json
+      - run: pnpm contract && git diff --exit-code -- packages/api_client
+      - run: uv run pytest && pnpm typecheck && pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright test

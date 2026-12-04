@@ -1,0 +1,19 @@
+{
+  "protocol_id": "spectralab-confirmation-cpu-v1",
+  "dataset_seed": 20261126,
+  "training_seeds": [107, 233, 389],
+  "known": ["BPSK", "QPSK", "16QAM"],
+  "holdouts": ["4PAM", "16PSK", "64QAM"],
+  "epochs": 8,
+  "latent": 32,
+  "snrs": [-12, -6, 0, 6, 12, 18],
+  "nominal_fpr": 0.1,
+  "known_source_counts_per_class": {"train": 80, "validation": 20, "calibration": 48, "test": 32},
+  "unknown_test_sources_per_holdout": 32,
+  "paired_bootstrap_draws": 1000,
+  "paired_bootstrap_seed": 88103,
+  "comparison_reference": "ae-global",
+  "metrics": ["unknown recall", "known FPR", "raw-score AUROC", "average precision", "known accuracy", "reference MSE"],
+  "primary_scope": "six nominal SNR levels with one window per source per level",
+  "promotion_rule": "No detector promotion in this small synthetic study; retain every prespecified result."
+}

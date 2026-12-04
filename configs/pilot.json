@@ -1,0 +1,1 @@
+{"seed":42,"epochs":10,"sources":160,"fpr":0.1,"known":["BPSK","QPSK","16QAM"],"unknown":["8PSK"],"latent":32,"snrs":[-12,-6,0,6,12,18]}

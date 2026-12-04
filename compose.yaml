@@ -1,0 +1,103 @@
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: infra/api.Dockerfile
+  environment:
+    SPECTRA_ARTIFACTS: /data
+    SPECTRA_DATABASE: "${SPECTRA_DATABASE_URL:-postgresql+psycopg://spectra:${POSTGRES_PASSWORD:-spectra-local}@db:5432/spectralab}"
+    SPECTRA_REDIS: "${SPECTRA_REDIS_URL:-redis://redis:6379/0}"
+    SPECTRA_EXECUTOR: celery
+    SPECTRA_DEV_IDENTITY: "${SPECTRA_DEV_IDENTITY:-1}"
+    SPECTRA_SUPABASE_URL: "${SPECTRA_SUPABASE_URL:-}"
+    SPECTRA_AUTH_AUDIENCE: "${SPECTRA_AUTH_AUDIENCE:-authenticated}"
+    SPECTRA_S3_BUCKET: "${SPECTRA_S3_BUCKET:-}"
+    SPECTRA_S3_ENDPOINT: "${SPECTRA_S3_ENDPOINT:-}"
+    SPECTRA_ENV: "${SPECTRA_ENV:-development}"
+    SPECTRA_ORIGINS: "${SPECTRA_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}"
+  volumes:
+    - artifacts:/data
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: spectralab
+      POSTGRES_USER: spectra
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-spectra-local}"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U spectra -d spectralab"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server","--appendonly","yes"]
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  migrate:
+    <<: *backend
+    command: ["sh","-c","alembic upgrade head && if [ \"$$SPECTRA_DEV_IDENTITY\" = 1 ] && [ \"$$SPECTRA_ENV\" != production ]; then python -m services.api.bootstrap; fi"]
+    depends_on:
+      db:
+        condition: service_healthy
+  api:
+    <<: *backend
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/ready', timeout=8)"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+  dispatch:
+    <<: *backend
+    command: ["python","-m","services.worker.jobs"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+  worker:
+    <<: *backend
+    command: ["celery","-A","services.worker.jobs:celery","worker","--pool=prefork","--concurrency=1","--queues=cpu","--hostname=spectralab@%h","--loglevel=INFO"]
+    cpus: 3
+    mem_limit: 4g
+    healthcheck:
+      test: ["CMD-SHELL","celery -A services.worker.jobs:celery inspect ping --destination \"spectralab@$$HOSTNAME\" --timeout 3"]
+      interval: 30s
+      timeout: 12s
+      retries: 3
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+  web:
+    build:
+      context: .
+      dockerfile: infra/web.Dockerfile
+      args:
+        NEXT_PUBLIC_SPECTRA_API: "${NEXT_PUBLIC_SPECTRA_API:-same-origin}"
+        NEXT_PUBLIC_SUPABASE_URL: "${NEXT_PUBLIC_SUPABASE_URL:-}"
+        NEXT_PUBLIC_SUPABASE_KEY: "${NEXT_PUBLIC_SUPABASE_KEY:-}"
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:8080"
+volumes:
+  postgres:
+  redis:
+  artifacts:

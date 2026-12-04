@@ -1,0 +1,11 @@
+.git
+node_modules
+.next
+.venv
+artifacts
+out
+test-results
+.env*
+__pycache__
+
+.next-dev
