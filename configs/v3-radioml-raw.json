@@ -1,0 +1,1 @@
+{"seed":107,"epochs":8,"batch_size":128,"schedule":"cosine","feature_mode":"raw","device":"cpu","mixed_precision":false}

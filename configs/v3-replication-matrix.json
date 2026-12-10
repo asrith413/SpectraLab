@@ -1,0 +1,21 @@
+{
+  "training": {"seed": 109, "epochs": 8, "batch_size": 128, "schedule": "cosine", "snr_weight": 0.1},
+  "variants": {
+    "raw": {"feature_mode": "raw"},
+    "contrast": {"feature_mode": "raw", "contrastive_weight": 0.1},
+    "hybrid": {"feature_mode": "hybrid"},
+    "denoising": {"feature_mode": "raw", "reconstruction_weight": 0.1},
+    "temporal": {"feature_mode": "raw", "reconstruction_weight": 0.1, "temporal_decoder": true}
+  },
+  "datasets": [
+    {"id": "replication-c", "dataset_seed": 202612106, "training_sources": 72, "length": 128,
+     "development_channels": ["awgn"], "test_channels": ["awgn", "rayleigh", "rician"],
+     "variants": ["raw", "contrast", "hybrid", "denoising", "temporal"]},
+    {"id": "replication-d", "dataset_seed": 202612107, "training_sources": 72, "length": 128,
+     "development_channels": ["awgn"], "test_channels": ["awgn", "rayleigh", "rician"],
+     "variants": ["raw", "contrast", "hybrid"]},
+    {"id": "replication-e", "dataset_seed": 202612108, "training_sources": 72, "length": 128,
+     "development_channels": ["awgn"], "test_channels": ["awgn", "rayleigh", "rician"],
+     "variants": ["raw", "contrast", "hybrid"]}
+  ]
+}
