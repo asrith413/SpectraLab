@@ -1,0 +1,23 @@
+{
+  "training": {"seed": 107, "epochs": 8, "batch_size": 128, "schedule": "cosine", "snr_weight": 0.1},
+  "variants": {
+    "raw": {"feature_mode": "raw"},
+    "contrast": {"feature_mode": "raw", "contrastive_weight": 0.1},
+    "hybrid": {"feature_mode": "hybrid"},
+    "hybrid-contrast": {"feature_mode": "hybrid", "contrastive_weight": 0.1}
+  },
+  "datasets": [
+    {"id": "independent-a", "dataset_seed": 202612104, "training_sources": 72, "length": 128,
+     "development_channels": ["awgn"], "test_channels": ["awgn", "rayleigh", "rician"],
+     "variants": ["raw", "contrast", "hybrid", "hybrid-contrast"]},
+    {"id": "independent-b", "dataset_seed": 202612105, "training_sources": 72, "length": 128,
+     "development_channels": ["awgn"], "test_channels": ["awgn", "rayleigh", "rician"],
+     "variants": ["raw", "contrast", "hybrid", "hybrid-contrast"]},
+    {"id": "more-sources-a", "dataset_seed": 202612104, "training_sources": 144, "length": 128,
+     "development_channels": ["awgn"], "test_channels": ["awgn", "rayleigh", "rician"],
+     "variants": ["raw"]},
+    {"id": "diverse-channels-a", "dataset_seed": 202612104, "training_sources": 72, "length": 128,
+     "development_channels": ["awgn", "rayleigh", "rician"], "test_channels": ["awgn", "rayleigh", "rician"],
+     "variants": ["raw"]}
+  ]
+}
