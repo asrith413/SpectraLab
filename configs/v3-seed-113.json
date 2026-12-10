@@ -1,0 +1,73 @@
+{
+  "training": {
+    "seed": 113,
+    "epochs": 8,
+    "batch_size": 128,
+    "schedule": "cosine",
+    "snr_weight": 0.1
+  },
+  "variants": {
+    "raw": {
+      "feature_mode": "raw"
+    },
+    "hybrid": {
+      "feature_mode": "hybrid"
+    }
+  },
+  "datasets": [
+    {
+      "id": "replication-c-s113",
+      "dataset_seed": 202612106,
+      "training_sources": 72,
+      "length": 128,
+      "development_channels": [
+        "awgn"
+      ],
+      "test_channels": [
+        "awgn",
+        "rayleigh",
+        "rician"
+      ],
+      "variants": [
+        "raw",
+        "hybrid"
+      ]
+    },
+    {
+      "id": "replication-d-s113",
+      "dataset_seed": 202612107,
+      "training_sources": 72,
+      "length": 128,
+      "development_channels": [
+        "awgn"
+      ],
+      "test_channels": [
+        "awgn",
+        "rayleigh",
+        "rician"
+      ],
+      "variants": [
+        "raw",
+        "hybrid"
+      ]
+    },
+    {
+      "id": "replication-e-s113",
+      "dataset_seed": 202612108,
+      "training_sources": 72,
+      "length": 128,
+      "development_channels": [
+        "awgn"
+      ],
+      "test_channels": [
+        "awgn",
+        "rayleigh",
+        "rician"
+      ],
+      "variants": [
+        "raw",
+        "hybrid"
+      ]
+    }
+  ]
+}

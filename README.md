@@ -82,3 +82,34 @@ uv run python -m packages.rf_core.study summarize artifacts/new-confirmation art
 The run command verifies checksums before reusing completed cells. The held-out test data loads after the models and thresholds freeze. The separate `configs/cpu-smoke.json` runs the same scoring harness with two training epochs and the historic class roster through the CLI's `train --config` option.
 
 See [historical pilot audit](docs/pilot-audit.md), [confirmatory study](docs/confirmation-study.md), [implementation status](docs/implementation-status.md), and [production deployment](docs/production.md).
+## Reproduce the V3 offline research
+
+V3 compares raw I/Q, hybrid RF descriptors, contrastive learning and reconstruction variants on source-separated synthetic data. It also evaluates RadioML 2016.10A with a documented archive split. The [protocol](docs/V3_EXPERIMENT_PROTOCOL.md), [results](docs/v3-research-report.md), [progress tracker](docs/SPECTRALAB_V3_PROGRESS.md) and [teammate guide](docs/v3-team-and-viva.md) describe the results and their limits.
+
+From a Git checkout after `uv sync --frozen`:
+
+```sh
+uv run --frozen python -m scripts.run_v3_research configs/v3-small-matrix.json artifacts/v3-matrix
+uv run --frozen python -m scripts.run_v3_research configs/v3-replication-matrix.json artifacts/v3-replication
+for seed in 113 127 131 137; do
+  uv run --frozen python -m scripts.run_v3_research "configs/v3-seed-${seed}.json" "artifacts/v3-seed-${seed}"
+done
+uv run --frozen python -m scripts.summarize_v3_research \
+  artifacts/v3-matrix artifacts/v3-replication artifacts/v3-seed-* --output artifacts/v3-aggregates
+```
+
+Download the licensed [RadioML archive](https://doi.org/10.5281/zenodo.18397070) next to the checkout or under the ignored artifacts directory. Use its original filename. The converter checks the pinned SHA-256 before reading it.
+
+```sh
+uv run --frozen python -m scripts.prepare_v3_radioml artifacts/RML2016.10a.tar.bz2 artifacts/v3-radioml-data
+for variant in raw hybrid; do
+  uv run --frozen python -m packages.rf_core.offline_research artifacts/v3-radioml-data \
+    "artifacts/v3-radioml/radioml-${variant}" --holdout 64QAM+4PAM --config "configs/v3-radioml-${variant}.json"
+done
+uv run --frozen python -m scripts.evaluate_v3_transfer artifacts/v3-radioml-data artifacts/v3-radioml/transfer.json \
+  artifacts/v3-matrix/independent-a-raw artifacts/v3-matrix/independent-a-hybrid
+uv run --frozen python -m scripts.summarize_v3_research \
+  artifacts/v3-matrix artifacts/v3-replication artifacts/v3-seed-* artifacts/v3-radioml --output artifacts/v3-aggregates
+```
+
+Use the [Kaggle](notebooks/SpectraLab_V3_Kaggle.ipynb) or [Colab](notebooks/SpectraLab_V3_Colab.ipynb) notebook for the pinned first GPU experiment. Set the accelerator explicitly. The notebooks package the run provenance and checkpoint files.

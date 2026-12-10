@@ -16,6 +16,7 @@ from packages.rf_core.research_data import CLASSES, HOLDOUT, SNRS
 from packages.rf_core.study import digest
 
 ARCHIVE_MD5 = "ffedb2c24e33b826d3d0df4aa8f32c1b"
+ARCHIVE_SHA256 = "3ee821ca602ce84c48cd14a002fcbfdb38c69309aa5edac61425cdc08fe30d0f"
 ARCHIVE_BYTES = 212669459
 MEMBER = "RML2016.10a_dict_optimized.pkl"
 MEMBER_BYTES = 225292173
@@ -40,9 +41,8 @@ class WaveformReader(pickle.Unpickler):
 def read_archive(path):
     if path.stat().st_size != ARCHIVE_BYTES:
         raise ValueError("The RadioML archive size differs from the Zenodo record.")
-    with path.open("rb") as stream:
-        if hashlib.file_digest(stream, "md5", _usedforsecurity=False).hexdigest() != ARCHIVE_MD5:
-            raise ValueError("The RadioML archive differs from the checksum published by Zenodo.")
+    if sha(path) != ARCHIVE_SHA256:
+        raise ValueError("The RadioML archive differs from the pinned SHA-256.")
     with tarfile.open(path, "r:bz2") as archive:
         member = archive.next()
         if not member or not member.isfile() or member.name != MEMBER or member.size != MEMBER_BYTES:
