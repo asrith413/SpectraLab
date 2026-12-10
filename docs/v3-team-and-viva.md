@@ -4,8 +4,8 @@
 
 1. Clone the [V3 branch](https://github.com/asrith413/SpectraLab/tree/spectralab-v3-research), install Python 3.12 and run `uv sync --frozen`.
 2. Run `uv run --frozen pytest -q`. Use the experiment commands in [the README](../README.md) for the CPU matrices and RadioML.
-3. Start with the measured table in [the report](v3-research-report.md). Inspect one trial's `manifest.json`, `history.json`, `calibration.json` and `metrics.json` to connect provenance, training, threshold and result.
-4. For GPU, open the [Kaggle notebook](../notebooks/SpectraLab_V3_Kaggle.ipynb) or [Colab notebook](../notebooks/SpectraLab_V3_Colab.ipynb). Select GPU and retain output after execution. Save the actual runtime JSON and epoch history alongside the checkpoint.
+3. Start with the measured table in [the six-model report](v3-primary-results.md). Inspect one trial's `manifest.json`, `history.json`, `calibration.json` and `metrics.json` to connect provenance, training, threshold and result.
+4. For the six-model GPU comparison, open the [pinned Kaggle notebook](../notebooks/SpectraLab_V3_Kaggle_Primary.ipynb). Select GPU and retain output after execution. Save the actual runtime JSON and epoch history alongside the checkpoint.
 5. Present the external benchmark separately from the internal simulator, and disclose the corpus's surrogate partition groups.
 
 ## Divide the demonstration

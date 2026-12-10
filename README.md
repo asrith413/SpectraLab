@@ -113,3 +113,7 @@ uv run --frozen python -m scripts.summarize_v3_research \
 ```
 
 Use the [Kaggle](notebooks/SpectraLab_V3_Kaggle.ipynb) or [Colab](notebooks/SpectraLab_V3_Colab.ipynb) notebook for the pinned first GPU experiment. Set the accelerator explicitly. The notebooks package the run provenance and checkpoint files.
+
+### Six-model GPU comparison
+
+The [primary comparison](docs/v3-primary-results.md) retrains the original CNN, its parameter-matched control, the residual CNN, original SpectraNet, the hybrid RF network and proposed SpectraNet-V3 on fresh shared datasets. The parameter-matched control matches the residual CNN. Three metric-learning variants use their corresponding no-contrastive models as controls. Use the [pinned primary Kaggle notebook](notebooks/SpectraLab_V3_Kaggle_Primary.ipynb) and the [primary protocol](docs/V3_PRIMARY_GPU_PROTOCOL.md).

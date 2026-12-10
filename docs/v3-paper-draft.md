@@ -34,9 +34,13 @@ Training, validation and calibration contain BPSK, QPSK and 16QAM only. Test add
 
 Hybrid results depend on the test domain and operating point. Adding supervised contrastive learning to the hybrid branch improved combined unknown recall on two exploratory datasets with larger improvements for 4PAM than for 64QAM. Increasing independent sources and adding simulated channels each failed to improve 64QAM recall on the matched A test. The external raw classifier's 98.6% accuracy at +18 dB coexisted with weak open-set performance across SNRs. The MSE decrease in the temporal decoder did not translate to positive output SNR gain. See the [complete results](v3-research-report.md).
 
+### 4.1 Matched six-model T4 comparison
+
+A subsequent protocol retrained the six primary classifiers and three supervised contrastive controls on three fresh datasets for 14 epochs each. The 27 CUDA trials used one Tesla T4 and FP16 mixed precision. Hybrid plus contrastive learning led in known macro F1 (60.30%) and unknown AUROC (0.6253). Existing SpectraNet had 13.37% 64QAM recall with 11.98% FPR. The proposed temporal-statistics V3 had 12.33% 64QAM recall with 9.43% FPR. Its frozen external AUROC was 0.7320 and the observed known FPR shifted to 28.67%. These measurements support a domain-shift limitation around threshold transfer. [Six-model comparison](v3-primary-results.md)
+
 ## 5. Limitations and conclusion
 
-The evidence comes from short windows, overlapping within-corpus test use across seed repeats, two held-out classes and an external archive lacking capture IDs. The main changes are established methods and no architecture novelty is claimed. CUDA scaling, independent over-the-air validation, a matched long-budget baseline suite and robust open-set policy evaluation remain future work. Class-logit attribution [6] can help diagnose confusion between 64QAM and 16QAM and remains insufficient to validate physical explanations. This evaluation does not support promotion of a replacement detector.
+The evidence comes from short windows, overlapping within-corpus test use across seed repeats, two held-out classes and an external archive lacking capture IDs. The main changes are established methods and no architecture novelty is claimed. GPU scaling across training budgets, independent over-the-air validation, a matched long-budget baseline suite and robust open-set policy evaluation remain future work. Class-logit attribution [6] can help diagnose confusion between 64QAM and 16QAM and remains insufficient to validate physical explanations. This evaluation does not support promotion of a replacement detector.
 
 ## References
 

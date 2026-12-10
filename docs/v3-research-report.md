@@ -1,6 +1,6 @@
 # SpectraLab V3 research results
 
-V3 completed **47 CPU training trials**: 45 on the in-house simulator and two on RadioML 2016.10A. It also evaluated two frozen synthetic classifiers on the same RadioML test set. The original V2 smoke output reproduced exactly. The V2 historical accuracy and rejection scores use a different split and holdout, so the comparisons below use matched V3 controls.
+The initial V3 research stage completed **47 CPU training trials**: 45 on the in-house simulator and two on RadioML 2016.10A. It also evaluated two frozen synthetic classifiers on the same RadioML test set. The original V2 smoke output reproduced exactly. The V2 historical accuracy and rejection scores use a different split and holdout, so the comparisons below use matched V3 controls.
 
 ## Synthetic comparisons
 
@@ -42,4 +42,4 @@ The raw RadioML classifier reached 98.6% known accuracy at both +12 and +18 dB. 
 
 [All primary and secondary score rows](benchmarks/v3/metrics.csv), [paired intervals](benchmarks/v3/paired-comparisons.json), [five-seed summary](benchmarks/v3/replication-summary.json) and [transfer figures](benchmarks/v3/radioml-transfer.json) are published with the source. The handoff includes PDF and PNG operating-point figures, synthetic model checkpoints with calibration and hash manifests, the stratified score tables and a class-logit attribution for a +12 dB 64QAM window that the hybrid classifier predicted as 16QAM. The integrated-gradients completeness error for this sample was −0.054 logit units at 64 steps.
 
-CPU execution validated the training path. Kaggle and Colab notebook code and the Kaggle notebook's complete CPU path were checked. CUDA, long-budget GPU studies, independent over-the-air recordings, leave-one-class-out external studies, a wider baseline sweep, a fresh model registry deployment, production backend acceptance and multi-window aggregation remain open. The existing web model remains the frozen pilot.
+The follow-up [six-model study](v3-primary-results.md) completed 27 real T4 mixed-precision runs and 27 CPU checks under a common design. Both general-purpose notebooks also executed their CPU paths. Separate long-budget GPU studies, independent over-the-air recordings, leave-one-class-out external studies, a wider baseline sweep, a fresh model registry deployment, production backend acceptance and multi-window aggregation remain open. The existing web model remains the frozen pilot.
