@@ -1,0 +1,8 @@
+{
+  "purpose": "Diagnostic equal-budget mixed calibration after isolated multipath FPR exceeded the cap",
+  "selection_lock": "artifacts/v6/lock.json",
+  "seed_ids": [202612243, 202612245],
+  "conditions": ["clean", "multipath", "combined", "heldout_a", "heldout_b"],
+  "policy": "Use the locked target. Replace half of the combined calibration groups with disjoint multipath-only groups and retain each class budget.",
+  "scope": "New development-only sources. Secondary diagnostic. Never replaces the selected global policy or reopens an independent screen."
+}

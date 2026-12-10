@@ -1,0 +1,21 @@
+{
+  "experimental_only": true,
+  "reserved_manifest": "configs/v5-confirmation-sealed.json",
+  "approved_candidate": "locked_global",
+  "candidate_training_seed": 202612223,
+  "synthetic_seeds": [202612211, 202612251, 202612257],
+  "groups_per_calibration_class": 60,
+  "groups_per_evaluation_class": 64,
+  "calibration_domain": 31,
+  "evaluation_domain": 32,
+  "unknown": ["64QAM", "4PAM", "16APSK"],
+  "conditions": ["combined", "clean", "multipath", "heldout_a", "heldout_b"],
+  "primary_condition": "combined",
+  "16apsk": {"inner_count": 4, "outer_count": 12, "outer_inner_radius_ratio": 2.85},
+  "external_calibration_indices": [128, 160],
+  "external_evaluation_indices": [704, 768],
+  "external_prior_ranges": [[544, 704], [832, 992], [160, 240], [352, 480]],
+  "external_unknown": ["64QAM", "4PAM"],
+  "external_role": "Independent archive-index simulation supplement, not capture-level evidence",
+  "confirmation_gate": "Require exact 12% FPR cap, +5 points overall unknown recall, +3 points 64QAM recall, at most 2 points macro-F1 loss and at most 1.5x latency in every synthetic main-condition seed. Stress and external operating points are reported as further limitations. No promotion occurs."
+}

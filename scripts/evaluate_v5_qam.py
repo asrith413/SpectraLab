@@ -35,18 +35,20 @@ def pulse():
     return rrc()
 
 
-def simulate(label, seed, split_id, label_id, index, snr, mode, plan):
+def simulate(label, seed, split_id, label_id, index, snr, mode, plan, *, taps=None, grid=None):
     symbols, nuisance, noise = np.random.SeedSequence([seed, split_id, label_id, index]).spawn(3)
     gen = np.random.default_rng(symbols)
     random = np.random.default_rng(nuisance)
-    grid = constellation(label)
+    if grid is None:
+        grid = constellation(label)
     wave = upfirdn(pulse(), grid[gen.integers(len(grid), size=plan["capture_symbols"]+32)], up=4)
     length = plan["window_count"] * plan["window_samples"]
     axis = 56 + np.arange(length, dtype=float)
     phase = random.uniform(-np.pi, np.pi)
     df = random.uniform(-.009, .009)  # cycles per sample
     timing = random.uniform(.5, 3.5)  # samples, four samples per symbol
-    taps = np.array([1, 0, .42j, 0, 0, -.28])
+    if taps is None:
+        taps = np.array([1, 0, .42j, 0, 0, -.28])
     if mode in ("timing", "combined"):
         axis += timing
     if mode in ("multipath", "combined"):
