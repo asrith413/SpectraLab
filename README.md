@@ -4,7 +4,16 @@ SpectraLab is a web platform for noise-aware, open-set RF modulation detection. 
 
 ## Run the research workspace locally
 
-Use Node 24, pnpm 11, Python 3.12, and uv. The quickest development path uses SQLite and a local dispatcher. Run from the extracted source root.
+Clone the `spectralab-v7-research` branch (do not omit `-b`, as `main` is an older revision):
+
+```sh
+git clone -b spectralab-v7-research https://github.com/asrith413/SpectraLab.git
+cd SpectraLab
+```
+
+Use Node 24+, pnpm 11, Python 3.12, and uv. The quickest development path uses SQLite and a local dispatcher. Run from the repository root.
+
+### macOS / Linux (`sh`)
 
 ```sh
 uv sync --frozen
@@ -18,7 +27,27 @@ uv run python -m services.api.bootstrap
 uv run uvicorn services.api.app:app --host 127.0.0.1 --port 8000
 ```
 
-In another terminal run `pnpm dev` and visit [the workspace](http://127.0.0.1:3000/app/). The local API uses a seeded researcher identity when development mode is explicitly enabled. Start under **Experiments** to generate a dataset and train the pilot. For a quick run choose 80 sources and two epochs. Inspect the completed run, then open **Detection Lab** to reproduce a prediction and save an analysis. Use **Reports** to request an export.
+In another terminal run `pnpm dev` and visit [the workspace](http://127.0.0.1:3000/app/).
+
+### Windows (PowerShell)
+
+```powershell
+uv sync --frozen
+npx --yes pnpm@11.25.0 install --frozen-lockfile
+New-Item -ItemType Directory -Force artifacts | Out-Null
+Get-Content .env.example | ForEach-Object { if ($_ -match '^([A-Za-z0-9_]+)=(.*)$') { [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process') } }
+uv run alembic upgrade head
+uv run python -m services.api.bootstrap
+.venv\Scripts\python.exe -m uvicorn services.api.app:app --host 127.0.0.1 --port 8000
+```
+
+In another PowerShell terminal, start the frontend and visit [the workspace](http://127.0.0.1:3000/app/):
+
+```powershell
+node scripts/dev.mjs
+```
+
+The local API uses a seeded researcher identity when development mode is explicitly enabled. Start under **Experiments** to generate a dataset and train the pilot. For a quick run choose 80 sources and two epochs. Inspect the completed run, then open **Detection Lab** to reproduce a prediction and save an analysis. Use **Reports** to request an export.
 
 Docker Compose starts PostgreSQL, Redis, an outbox dispatcher, a Celery CPU worker, the API, and the static web client. Run `docker compose up --build` from the root and visit the same workspace. Compose initializes the development workspace and binds published ports to loopback.
 
