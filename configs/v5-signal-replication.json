@@ -1,0 +1,13 @@
+{
+  "purpose": "Independent replication of exploratory signal-only baseline",
+  "discovered_on_seed": 202612191,
+  "replication_seeds": [202612193, 202612197],
+  "conditions": "combined",
+  "parent": "primary-a-spectranet",
+  "features": "V5 fixed basic_features only, fitted on known training sources",
+  "scorer": "known-only regularized Mahalanobis with shrinkage 0.1",
+  "classifier": "known-only standardized logistic regression",
+  "units": "first 128-sample window per simulated capture/SNR pair",
+  "gate": "Reuse configs/v5-development.json gate on both independent seeds; no alternate gate or feature retries",
+  "confirmation_access": "This replication does not access any reserved confirmation generator or test set"
+}
