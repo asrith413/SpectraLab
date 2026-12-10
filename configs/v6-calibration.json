@@ -1,0 +1,40 @@
+{
+  "v5_reference": "afec1f56f7230fedb410333e0f9b61770c937b85",
+  "parent": "primary-a-spectranet",
+  "external_parent": "primary-a-spectranet-v3",
+  "signals": "configs/v5-development.json",
+  "reserved_manifest": "configs/v5-confirmation-sealed.json",
+  "selection_seeds": [202612223, 202612227],
+  "screen_seeds": [202612233, 202612239, 202612241],
+  "captures_per_class": {"train": 64, "calibration": 60, "calibration_multipath": 60, "selection": 64, "screen": 64},
+  "partition_domains": {"train": 11, "calibration": 12, "calibration_multipath": 13, "selection": 14, "screen": 15},
+  "score_rule": "strict greater-than, higher quantile",
+  "targets": [0.10, 0.09, 0.08],
+  "baseline_target": 0.10,
+  "primary_condition": "combined",
+  "conditions": ["clean", "noise", "timing", "phase", "frequency", "multipath", "combined", "heldout_a", "heldout_b"],
+  "channel_taps": {
+    "nominal": [[1,0],[0,0],[0,0.42],[0,0],[0,0],[-0.28,0]],
+    "calibration_multipath": [[1,0],[0,0.18],[0,0],[0.36,0],[0,0],[0,0],[0,-0.22]],
+    "heldout_a": [[1,0],[0,0],[0,0],[0.48,0],[0,0],[0,0.33]],
+    "heldout_b": [[1,0],[0,-0.52],[0,0],[0,0],[0,0],[-0.40,0]]
+  },
+  "selection_rule": "Among targets passing every V5 gate on both combined selection seeds, maximize mean overall proxy recall, then near-family recall, then prefer lower target. If none pass, lock 8% for diagnosis only and bar it from confirmation.",
+  "mix_rule": "Trigger when the selected global cutoff's mean multipath FPR exceeds clean FPR by at least 5 points on selection. The comparator uses the locked target with 30 combined and 30 independent multipath-only captures per known class instead of 60 combined. Report the mixed arm separately. It may qualify only if it passed each selection and independent screen seed on combined conditions. Both arms and their gate eligibility are locked before screen evaluation.",
+  "confirmation_rule": "Every combined screen seed must pass all unchanged V5 gates. Stress arms do not alter promotion gates. Confirmation additionally requires the reserved protocol's separately sourced external split and review of the 16APSK generator. No proxy label participates in fit or calibration.",
+  "gate": {"unknown_recall_gain": 0.05, "near_family_recall_gain": 0.03, "max_fpr": 0.12,
+           "psk_recall_maximum_loss": 0.02, "known_macro_f1_maximum_loss": 0.02, "compute_latency_ratio": 1.5},
+  "sensitivity_groups_per_known_class": [10, 20, 40, 60],
+  "calibration_refits": 40,
+  "bootstrap_draws": 1000,
+  "radio": {
+    "calibration_indices": [160, 240],
+    "evaluation_indices": [352, 480],
+    "previous_v5_indices": [[544, 704], [832, 992]],
+    "signal_fit_seed": 202612223,
+    "known": ["BPSK", "QPSK", "16QAM"],
+    "evaluation_unknown": ["64QAM", "4PAM"],
+    "surrogate_group_size": 16,
+    "conditional_calibration": false
+  }
+}
