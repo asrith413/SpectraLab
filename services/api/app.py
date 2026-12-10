@@ -582,7 +582,7 @@ def start_batch(workspace:str,bundle:str,body:BatchRequest,key:Annotated[str|Non
 
 class AnalysisBody(Inference):
     bundle:str=Field(min_length=1,max_length=40)
-    override:float|None=Field(default=None,ge=0,le=10,allow_inf_nan=False)
+    override:float|None=Field(default=None,allow_inf_nan=False)
     source_sample_id:str|None=Field(default=None,min_length=1,max_length=100)
 
     @model_validator(mode="after")

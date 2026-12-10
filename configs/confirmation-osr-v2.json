@@ -1,0 +1,27 @@
+{
+  "protocol_id": "spectralab-osr-v2-first-synthetic",
+  "dataset_seed": 202612102,
+  "training_seeds": [107, 233, 389],
+  "known": ["BPSK", "QPSK", "16QAM"],
+  "holdouts": ["4PAM", "64QAM"],
+  "epochs": 8,
+  "latent": 32,
+  "snrs": [-12, -6, 0, 6, 12, 18],
+  "nominal_fpr": 0.1,
+  "known_source_counts_per_class": {"train": 80, "validation": 20, "calibration": 48, "test": 32},
+  "unknown_test_sources_per_holdout": 32,
+  "paired_bootstrap_draws": 1000,
+  "paired_bootstrap_seed": 88103,
+  "comparison_reference": "cnn-global",
+  "metrics": ["unknown recall", "known FPR", "raw-score AUROC", "average precision", "known accuracy", "reference MSE"],
+  "primary_scope": "six nominal SNR levels, one window per source; matched seed, inputs and calibration across scores",
+  "promotion_rule": "Experimental synthetic study. A model needs independent dataset or capture replication before promotion.",
+  "models": {
+    "classifier": "residual_cnn",
+    "reconstruction": "bottleneck",
+    "bottleneck": 32,
+    "open_set_scores": ["energy", "mahalanobis", "prototype"],
+    "energy_temperature": 1,
+    "covariance_shrinkage": 0.1
+  }
+}

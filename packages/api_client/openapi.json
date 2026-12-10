@@ -59,8 +59,6 @@
           "override": {
             "anyOf": [
               {
-                "maximum": 10.0,
-                "minimum": 0.0,
                 "type": "number"
               },
               {
@@ -169,10 +167,52 @@
       },
       "Config": {
         "properties": {
+          "bottleneck": {
+            "default": 32,
+            "enum": [
+              16,
+              32,
+              64,
+              128
+            ],
+            "title": "Bottleneck",
+            "type": "integer"
+          },
+          "classifier": {
+            "default": "cnn",
+            "enum": [
+              "cnn",
+              "residual_cnn",
+              "mlp"
+            ],
+            "title": "Classifier",
+            "type": "string"
+          },
+          "covariance_shrinkage": {
+            "default": 0.1,
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Covariance Shrinkage",
+            "type": "number"
+          },
           "dataset_id": {
             "default": "generate",
             "title": "Dataset Id",
             "type": "string"
+          },
+          "denoising_frequency_weight": {
+            "default": 0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Denoising Frequency Weight",
+            "type": "number"
+          },
+          "energy_temperature": {
+            "default": 1,
+            "maximum": 20.0,
+            "minimum": 0.05,
+            "title": "Energy Temperature",
+            "type": "number"
           },
           "epochs": {
             "default": 10,
@@ -206,6 +246,45 @@
             "minimum": 8.0,
             "title": "Latent",
             "type": "integer"
+          },
+          "mlp_dropout": {
+            "default": 0.1,
+            "maximum": 0.5,
+            "minimum": 0.0,
+            "title": "Mlp Dropout",
+            "type": "number"
+          },
+          "mlp_widths": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Mlp Widths",
+            "type": "array"
+          },
+          "open_set_scores": {
+            "items": {
+              "enum": [
+                "energy",
+                "mahalanobis",
+                "prototype"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Open Set Scores",
+            "type": "array"
+          },
+          "reconstruction": {
+            "default": "historical",
+            "enum": [
+              "historical",
+              "bottleneck",
+              "residual_bottleneck"
+            ],
+            "title": "Reconstruction",
+            "type": "string"
           },
           "seed": {
             "default": 42,

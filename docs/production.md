@@ -84,3 +84,9 @@ pg_restore --exit-on-error --no-owner --dbname="$RESTORE_DATABASE_URL" spectrala
 Use a fresh restore target. Restore the bucket objects or shared filesystem before starting workers. Set restored `SPECTRA_DATABASE` and storage configuration, verify `GET /api/v1/ready`, inspect several historical evaluation manifests and downloads, and confirm workspace isolation with both test users. Queue messages are recoverable from PostgreSQL's outbox. Do not overwrite an existing artifact prefix when restoring it into a live bucket.
 
 To roll back, select the last successful private Site version and previously verified backend image. Before swapping the backend, verify the deployed schema and artifact schemas are supported by that image. If incompatible, restore the explicitly selected compatible backup into a new database and artifact store, then change the backend connection. Keep model selection independent from deployment rollback by selecting an earlier evaluated bundle in Detector Models.
+
+## Offline V2 training and hosted readiness
+
+V2 model bundles train and reload in the local CPU backend. The repo includes notebook entry points for [Kaggle](../notebooks/SpectraLab_V2_Kaggle.ipynb) and [Colab](../notebooks/SpectraLab_V2_Colab.ipynb). They pin the verified research source, detect device availability, run integration checks and verify exported checkpoint hashes. Notebook structure and Python syntax were validated locally. Managed notebook runtime and CUDA results remain pending.
+
+The free web tier can be evaluated for a limited HTTP demo. The production architecture also needs a durable worker, persistent artifacts and authenticated services. Keep resource-intensive experiments offline until those dependencies and their costs are confirmed. For hosted acceptance use the exact end-to-end checks above. [Render free tier limits](https://render.com/docs/free/)

@@ -52,7 +52,10 @@ def color_chart(summary, runs):
         axes[0,col].set_title({"global":"Global","oracle":"Nominal SNR","estimated":"Estimated SNR"}[mode])
         for row,metric in enumerate(("recall","fpr")):
             ax=axes[row,col]
-            for model,color in (("ae","#1769c2"),("dae","#7856b8"),("cnn","#087f8c")):
+            for model,color in (("ae","#1769c2"),("dae","#7856b8"),("cnn","#087f8c"),
+                                ("energy","#b04a18"),("mahalanobis","#83434a"),("prototype","#516723")):
+                if f"{model}-{mode}" not in summary["conditions"]:
+                    continue
                 by_snr = list(zip(*[[cell[metric] for cell in run["metrics"][f"{model}-{mode}"]["per_snr"]] for run in runs]))
                 ax.plot(summary["snrs"],list(map(mean,by_snr)),marker="o",markeredgewidth=0,ms=4,lw=1.5,color=color,label=model.upper())
                 ax.fill_between(summary["snrs"],list(map(min,by_snr)),list(map(max,by_snr)),color=color,alpha=.15)
@@ -113,7 +116,7 @@ def render(summary, path):
              note(f"Protocol {escape(summary['protocol_id'])}<br/>Config SHA-256 {summary['protocol_sha']}<br/>Freeze SHA-256 {summary['freeze_sha']}<br/>Revision {summary['revision']}"),
              PageBreak(),h("Historical result and limitations"),
              p("The earlier held-out 8PSK pilot was used to motivate the comparison. Its raw-score AUROC was 0.491831 for AE and 0.493148 for DAE. DAE reduced reference MSE from about 0.0851 to 0.0660, while ranking changed by approximately 0.0013. The frozen pilot audit shows substantial residual overlap within SNR bins. Its preserved results are exploratory for method selection."),
-             p("The independent study uses a synthetic baseband channel and three new held-out modulation categories. Test results describe this channel, class mix, and source budget. An unfamiliar signal is a modulation hypothesis. Generalization to over-the-air captures would require a separate benchmark."),
+             p("The independent study uses a synthetic baseband channel with separately evaluated holdout categories. Test results describe this channel, class mix, and source budget. An unfamiliar signal is a modulation hypothesis. Generalization to over-the-air captures would require a separate benchmark."),
              p("AUROC and average precision use unchanged raw scores across threshold policies. More unknown recalls can accompany more false alarms. Known calibration targets are estimated from finite data. Class-label supervision differs between the confidence baseline and reconstruction models."),
              h("Calibration and uncertainty"),
              p("Nominal SNR is the declared simulation target. Realized finite-window SNR and estimated SNR are stored independently. Estimated-SNR calibration and inference use the same frozen estimator. Interior bin edges are adjacent SNR midpoints, left inclusive. Independent source-group and window minimums both apply. Sparse bins, missing estimates, and out-of-range values use the global known-only threshold."),
@@ -132,7 +135,7 @@ def render(summary, path):
           f"Estimated-SNR operating points for AE and DAE had mean observed known FPRs of "
           f"{pct(averages['ae-estimated']['fpr'])} and {pct(averages['dae-estimated']['fpr'])}, respectively."),
         p(f"Mean reference MSE was {number(quality['ae-global'],5)} for AE and {number(quality['dae-global'],5)} for DAE. "
-          "The study retains all three methods and their prespecified calibration policies.")])
+          "The study retains all prespecified scores and calibration policies.")])
     for holdout,runs in by_holdout.items():
         content.extend([PageBreak(),Paragraph(f"Held out {escape(holdout)}",style["SpectraTitle"]),
                         p("Seed means and seed ranges by nominal SNR. Panels share a rate scale. Shading describes variation over training seed."),

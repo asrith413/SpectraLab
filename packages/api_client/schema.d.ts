@@ -515,10 +515,37 @@ export interface components {
         /** Config */
         Config: {
             /**
+             * Bottleneck
+             * @default 32
+             * @enum {integer}
+             */
+            bottleneck: 16 | 32 | 64 | 128;
+            /**
+             * Classifier
+             * @default cnn
+             * @enum {string}
+             */
+            classifier: "cnn" | "residual_cnn" | "mlp";
+            /**
+             * Covariance Shrinkage
+             * @default 0.1
+             */
+            covariance_shrinkage: number;
+            /**
              * Dataset Id
              * @default generate
              */
             dataset_id: string;
+            /**
+             * Denoising Frequency Weight
+             * @default 0
+             */
+            denoising_frequency_weight: number;
+            /**
+             * Energy Temperature
+             * @default 1
+             */
+            energy_temperature: number;
             /**
              * Epochs
              * @default 10
@@ -543,6 +570,21 @@ export interface components {
              * @default 32
              */
             latent: number;
+            /**
+             * Mlp Dropout
+             * @default 0.1
+             */
+            mlp_dropout: number;
+            /** Mlp Widths */
+            mlp_widths?: number[];
+            /** Open Set Scores */
+            open_set_scores?: ("energy" | "mahalanobis" | "prototype")[];
+            /**
+             * Reconstruction
+             * @default historical
+             * @enum {string}
+             */
+            reconstruction: "historical" | "bottleneck" | "residual_bottleneck";
             /**
              * Seed
              * @default 42

@@ -14,6 +14,7 @@ const NAV=[
  {slug:"methodology",label:"Methodology",icon:BookOpen},
  {slug:"settings",label:"Settings",icon:Settings}
 ];
+const RESEARCH={slug:"research",label:"Neural Network Explorer",icon:FlaskConical};
 const STUDY={slug:"study",label:"Confirmation Study",icon:ChartNoAxesCombined};
 const DEMO_LINK:Record<string,string>={study:"/demo/?view=study",overview:"/demo/?view=overview",signals:"/demo/?view=signals",detection:"/demo/",experiments:"/demo/?view=experiments",datasets:"/demo/?view=datasets",models:"/demo/?view=models",reports:"/demo/?view=reports",methodology:"/methodology/",settings:"/demo/?view=settings"};
 export function Brand({light=false}:{light?:boolean}){return <Link className={"brand "+(light?"brand-light":"")} href="/"><span className="brand-mark"><Activity size={21} strokeWidth={2.55}/></span><span>Spectra<span>Lab</span></span></Link>;}
@@ -21,7 +22,7 @@ export function Shell({active,demo=false,children,workspace="Research workspace"
  const [dark,setDark]=useState(false),[menu,setMenu]=useState(false),[query,setQuery]=useState("");
  const dialog=useRef<HTMLDialogElement>(null),menuButton=useRef<HTMLButtonElement>(null),sidebar=useRef<HTMLElement>(null);
  const [narrow,setNarrow]=useState(false);
- const entries=demo?[...NAV,STUDY]:NAV;
+ const entries=demo?[...NAV,STUDY,RESEARCH]:[...NAV,RESEARCH];
  function command(){if(dialog.current&&!dialog.current.open)dialog.current.showModal();}
  function closeNavigation(){setMenu(false);requestAnimationFrame(()=>menuButton.current?.focus());}
  useEffect(()=>{
@@ -42,7 +43,7 @@ export function Shell({active,demo=false,children,workspace="Research workspace"
    document.addEventListener("keydown",key);return()=>document.removeEventListener("keydown",key);
  },[]);
  function toggle(){setDark(!dark);document.documentElement.dataset.theme=dark?"light":"dark";localStorage.setItem("spectra-theme",dark?"light":"dark");}
- function href(slug:string){return demo?DEMO_LINK[slug]:slug==="overview"?"/app/":"/app/"+slug+"/";}
+ function href(slug:string){if(slug==="research")return "/research/";return demo?DEMO_LINK[slug]:slug==="overview"?"/app/":"/app/"+slug+"/";}
  return <div className="application">
    {menu&&<button className="nav-scrim" tabIndex={-1} aria-label="Close navigation" onClick={closeNavigation}/>}
    <aside id="workspace-navigation" ref={sidebar} className={"sidebar "+(menu?"sidebar-open":"")} inert={narrow&&!menu} role={narrow&&menu?"dialog":undefined} aria-modal={narrow&&menu?true:undefined} aria-label={narrow&&menu?"Workspace menu":undefined} onKeyDown={event=>{
@@ -57,7 +58,7 @@ export function Shell({active,demo=false,children,workspace="Research workspace"
    }}>
      <Brand light/>
      <div className="workspace-switch"><span className="workspace-icon"><Radio size={17}/></span><span><strong>{demo?"Pilot workspace":workspace}</strong><small>{demo?"PUBLIC DEMO":"RESEARCH WORKSPACE"}</small></span></div>
-     <nav aria-label="Workspace navigation">{[["WORKSPACE",0,4],["ARTIFACTS",4,7],["RESOURCES",7,9]].map(([name,start,end])=><div className="nav-group" key={name}><p>{name}</p>{NAV.slice(Number(start),Number(end)).map(({slug,label,icon:Icon})=><Link key={slug} href={href(slug)} onClick={()=>setMenu(false)} className={active===slug?"nav-active":""} aria-current={active===slug?"page":undefined}><Icon size={18}/>{label}</Link>)}</div>)}{demo&&<div className="nav-group"><p>RESEARCH</p><Link href={href("study")} onClick={()=>setMenu(false)} className={active==="study"?"nav-active":""} aria-current={active==="study"?"page":undefined}><STUDY.icon size={18}/>{STUDY.label}</Link></div>}</nav>
+     <nav aria-label="Workspace navigation">{[["WORKSPACE",0,4],["ARTIFACTS",4,7],["RESOURCES",7,9]].map(([name,start,end])=><div className="nav-group" key={name}><p>{name}</p>{NAV.slice(Number(start),Number(end)).map(({slug,label,icon:Icon})=><Link key={slug} href={href(slug)} onClick={()=>setMenu(false)} className={active===slug?"nav-active":""} aria-current={active===slug?"page":undefined}><Icon size={18}/>{label}</Link>)}</div>)}{demo&&<div className="nav-group"><p>RESEARCH</p><Link href={href("study")} onClick={()=>setMenu(false)} className={active==="study"?"nav-active":""} aria-current={active==="study"?"page":undefined}><STUDY.icon size={18}/>{STUDY.label}</Link><Link href={href("research")} onClick={()=>setMenu(false)} className={active==="research"?"nav-active":""} aria-current={active==="research"?"page":undefined}><RESEARCH.icon size={18}/>{RESEARCH.label}</Link></div>}</nav>
      <div className="sidebar-foot"><div className="sidebar-indicator"><span/> {demo?"Evaluated CPU pilot":"Research workspace"}</div><Link href={demo?"/app/":"/demo/"}>{demo?"Open workspace":"Public demonstration"} <ArrowUpRight size={14}/></Link></div>
    </aside>
    <div className="application-body" inert={narrow&&menu}>
