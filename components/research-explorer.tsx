@@ -68,7 +68,7 @@ export default function ResearchExplorer() {
     </> : <Empty title={error?"Research results unavailable":"Loading research results"}>{error}</Empty>}
     <section className="panel big-panel">
       <div className="panel-head"><div><h2>Activation and gradient</h2><p>Illustrative scalar example</p></div>
-      <label>Activation <select value={activation} onChange={e=>setActivation(e.target.value)}><option value="relu">ReLU</option><option value="tanh">Tanh</option></select></label></div>
+      <div><label htmlFor="explorer-activation">Activation</label> <select id="explorer-activation" value={activation} onChange={e=>setActivation(e.target.value)}><option value="relu">ReLU</option><option value="tanh">Tanh</option></select></div></div>
       <div className="panel-copy"><label className="range-row">Input {num(input,2)}<input type="range" min={-4} max={4} step={.05} value={input} onChange={e=>setInput(Number(e.target.value))}/></label>
         <dl className="facts"><div><dt>Forward output</dt><dd>{num(value,3)}</dd></div><div><dt>Local derivative</dt><dd>{gradient===null?"Undefined at zero":num(gradient,3)}</dd></div></dl></div>
     </section>
