@@ -72,3 +72,31 @@ def test_radioml_ranges_reject_prior_v5_use():
     ranges_check((160,240),(352,480),[(544,704),(832,992)])
     with pytest.raises(ValueError, match="prior V5"):
         ranges_check((160,240),(832,992),[(544,704),(832,992)])
+
+
+def test_ota_audit_rejects_cross_session_reuse_and_overlapping_windows(tmp_path):
+    import hashlib
+    from scripts.audit_v6_capture_manifest import audit
+
+    sessions=[{"session_id":sid,"acquired_utc":"2026-12-10T00:00:00Z","receiver_id":"rx",
+               "setup_id":"setup","collection_authorization_ref":"local/test"}
+              for sid in ("a","b")]
+    captures=[]
+    for sid, split in (("a","calibration"),("b","evaluation")):
+        for i,label in enumerate(("BPSK","QPSK","16QAM")):
+            asset=f"{sid}-{i}.iq"
+            content=(sid+str(i)).encode()*256
+            (tmp_path/asset).write_bytes(content)
+            captures.append({"capture_id":f"{sid}-{i}","session_id":sid,"source_waveform_id":asset,
+                             "split":split,"label":label,"sample_rate_hz":10,"samples":256,"asset":asset,
+                             "iq_sha256":hashlib.sha256(content).hexdigest()})
+    windows=[{"capture_id":c["capture_id"],"start_sample":0,"sample_count":128} for c in captures]
+    manifest={"sessions":sessions,"captures":captures,"windows":windows}
+    assert audit(manifest,tmp_path)["asset_hashes_verified"]
+    captures[3]["source_waveform_id"]=captures[0]["source_waveform_id"]
+    with pytest.raises(ValueError,match=" crosses partitions"):
+        audit(manifest,tmp_path)
+    captures[3]["source_waveform_id"]=captures[3]["asset"]
+    windows.append({**windows[-1],"start_sample":64})
+    with pytest.raises(ValueError,match="overlap within a capture"):
+        audit(manifest,tmp_path)
