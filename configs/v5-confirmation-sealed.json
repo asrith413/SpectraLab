@@ -1,0 +1,11 @@
+{
+  "status": "reserved-not-materialized",
+  "historical_reservation": {"protocol": "configs/v4-window-pilot.json", "seed": 202612167, "unknown": ["64QAM", "4PAM"]},
+  "new_synthetic_seed": 202612211,
+  "new_synthetic_source_namespace": "spectralab-v5-sealed",
+  "unknown": ["64QAM", "4PAM", "16APSK"],
+  "calibration": "new known-only captures from the same reserved namespace disjoint from evaluation captures",
+  "unlock": "Only after a method clears the frozen development gate on every replication seed, freeze candidate and split and record hashes. Confirmation requires a reviewed generator for all classes and a separate, untouched external partition with documented provenance.",
+  "promotion_reference": {"minimum_unknown_recall_gain": 0.05, "minimum_64qam_recall_gain": 0.03, "maximum_fpr": 0.12, "maximum_known_macro_f1_loss": 0.02, "maximum_compute_latency_ratio": 1.5},
+  "experimental_only": true
+}

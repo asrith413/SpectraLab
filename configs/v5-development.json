@@ -1,0 +1,35 @@
+{
+  "historical_reference": "1eea48bdef3c06b786fb872b6bd5abb0e74c8058",
+  "synthetic_reference": "primary-a-spectranet",
+  "synthetic_secondary": "primary-a-hybrid-contrast",
+  "external_reference_family": "spectranet-v3",
+  "development_seed": 202612191,
+  "replication_seeds": [202612193, 202612197],
+  "capture_symbols": 96,
+  "window_samples": 128,
+  "window_count": 3,
+  "sample_rate_hz": 1000000,
+  "train_sources_per_known": 64,
+  "calibration_sources_per_known": 40,
+  "evaluation_sources_per_class": 64,
+  "bootstrap_draws": 1000,
+  "known": ["BPSK", "QPSK", "16QAM"],
+  "development_unknown": ["256QAM", "8PSK", "16PSK"],
+  "snrs": [-12, -6, 0, 6, 12, 18],
+  "calibration_target": 0.10,
+  "gate": {
+    "unknown_recall_gain": 0.05,
+    "near_family_recall_gain": 0.03,
+    "psk_recall_maximum_loss": 0.02,
+    "max_fpr": 0.12,
+    "known_macro_f1_maximum_loss": 0.02,
+    "compute_latency_ratio": 1.5
+  },
+  "radio": {
+    "calibration_indices": [544, 704],
+    "evaluation_indices": [832, 992],
+    "blocks_per_known_class_snr": [1, 2, 5, 10],
+    "subsamples": 40,
+    "bootstrap_draws": 1000
+  }
+}
