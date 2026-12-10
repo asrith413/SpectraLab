@@ -8,10 +8,9 @@ import numpy as np
 import torch
 
 from packages.rf_core.core import grouped_intervals, metrics, sha, write_json
-from packages.rf_core.hybrid import HybridSpectraNet
 from packages.rf_core.offline_research import read_phase
 from packages.rf_core.open_set import feature_scores
-from packages.rf_core.spectranet import SpectraNet
+from packages.rf_core.research_models import build_research_model
 from packages.rf_core.study import digest
 
 
@@ -29,10 +28,7 @@ def evaluate(data, candidates, output):
                 or manifest["provenance"]["source"] != "SpectraLab V3 synthetic generator"
                 or digest(source, manifest["files"]) != manifest["files"]):
             raise ValueError("Transfer requires a verified matching synthetic checkpoint.")
-        profile = manifest["profile"]
-        args = len(manifest["known"]), profile["latent"]
-        mode, temporal = profile["feature_mode"], profile["temporal_decoder"]
-        model = HybridSpectraNet(*args, mode, temporal) if mode != "raw" or temporal else SpectraNet(*args)
+        model = build_research_model(len(manifest["known"]), manifest["profile"])
         model.load_state_dict(torch.load(source/"spectranet.pt", map_location="cpu", weights_only=True))
         model.eval()
         calibration = json.loads((source/"calibration.json").read_text())

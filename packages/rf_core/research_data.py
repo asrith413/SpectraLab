@@ -12,7 +12,8 @@ from .study import SCIENCE_FILES, digest, revision
 
 RESEARCH_FILES = (*SCIENCE_FILES, "packages/rf_core/offline_research.py", "packages/rf_core/research_fit.py",
                   "packages/rf_core/research_data.py", "packages/rf_core/spectranet.py",
-                  "packages/rf_core/hybrid.py", "scripts/run_v3_research.py")
+                  "packages/rf_core/hybrid.py", "packages/rf_core/research_models.py",
+                  "scripts/run_v3_research.py")
 CLASSES = ("BPSK", "QPSK", "16QAM")
 HOLDOUT = "64QAM+4PAM"
 SNRS = (-12, -6, 0, 6, 12, 18)

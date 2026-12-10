@@ -70,7 +70,7 @@ def fit(model, dataset, indices, cfg, device, *, recovery=None, identity=None, r
         schedule = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer)
     cuda = device.type == "cuda"
     mixed = cfg.mixed_precision and cuda
-    scaler = torch.amp.GradScaler("cuda", enabled=mixed)
+    scaler = torch.amp.GradScaler("cuda", init_scale=4096, enabled=mixed)
     train = torch.utils.data.Subset(dataset, indices["train"])
     validation = torch.utils.data.Subset(dataset, indices["validation"])
     classes = len(set(dataset.tensors[1][indices["train"]].tolist()))
@@ -103,6 +103,7 @@ def fit(model, dataset, indices, cfg, device, *, recovery=None, identity=None, r
         model.train()
         sums = {name: 0.0 for name in ("classification", "snr", "denoising", "contrastive")}
         train_labels, train_predictions, gradients = [], [], []
+        skipped_steps = 0
         for batch in loader:
             optimizer.zero_grad(set_to_none=True)
             devices = tuple(value.to(device) for value in batch)
@@ -110,17 +111,24 @@ def fit(model, dataset, indices, cfg, device, *, recovery=None, identity=None, r
                 total, terms, predicted = objective(model, devices, cfg, True)
             scaler.scale(total).backward()
             scaler.unscale_(optimizer)
-            norm = nn.utils.clip_grad_norm_(model.parameters(), cfg.gradient_clip or math.inf,
-                                            error_if_nonfinite=True)
+            parameters = [p for p in model.parameters() if p.grad is not None]
+            norm = nn.utils.get_total_norm([p.grad for p in parameters], error_if_nonfinite=not mixed)
+            norm_value = float(norm)
+            if math.isfinite(norm_value):
+                nn.utils.clip_grads_with_norm_(parameters, cfg.gradient_clip or math.inf, norm)
+                gradients.append(norm_value)
+                steps += 1
+            else:
+                skipped_steps += 1
             scaler.step(optimizer)
             scaler.update()
-            steps += 1
-            gradients.append(float(norm))
             train_labels.append(batch[1])
             train_predictions.append(predicted.detach().cpu())
             for name, value in terms.items():
                 sums[name] += float(value.detach()) * len(batch[0])
 
+        if not gradients:
+            raise ValueError("No finite gradient updates in this training epoch.")
         model.eval()
         val_labels, val_predictions, validation_loss = [], [], 0.0
         with torch.inference_mode():
@@ -131,6 +139,7 @@ def fit(model, dataset, indices, cfg, device, *, recovery=None, identity=None, r
                 val_predictions.append(predicted.cpu())
         history.append({"epoch": epoch, "steps": steps, "learning_rate": optimizer.param_groups[0]["lr"],
                         "validation_loss": validation_loss, "gradient_norm_mean": sum(gradients)/len(gradients),
+                        "amp_skipped_steps": skipped_steps,
                         "epoch_seconds": time.perf_counter()-started,
                         "peak_cuda_bytes": torch.cuda.max_memory_allocated(device) if cuda else None,
                         "train": summary(train_labels, train_predictions, classes),

@@ -7,9 +7,8 @@ from pathlib import Path
 import torch
 
 from .core import sha, write_json
-from .hybrid import HybridSpectraNet
 from .offline_research import read_phase
-from .spectranet import SpectraNet
+from .research_models import build_research_model
 
 
 def integrated_gradients(logit, iq, steps=64):
@@ -31,10 +30,7 @@ def explain(run, data, stem, sample_index, output):
     iq, _, rows = read_phase(data, stem, manifest["input_files"])
     if sample_index < 0 or sample_index >= len(rows):
         raise ValueError("Sample index is outside the verified phase.")
-    profile = manifest["profile"]
-    mode, temporal = profile.get("feature_mode", "raw"), profile.get("temporal_decoder", False)
-    model = (SpectraNet(len(manifest["known"]), profile["latent"]) if mode == "raw" and not temporal
-             else HybridSpectraNet(len(manifest["known"]), profile["latent"], mode, temporal))
+    model = build_research_model(len(manifest["known"]), manifest["profile"])
     model.load_state_dict(torch.load(run/filename, weights_only=True, map_location="cpu"))
     model.eval()
     torch.set_num_threads(2)

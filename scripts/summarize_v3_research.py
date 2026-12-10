@@ -64,6 +64,12 @@ def summarize(roots, output):
     pairs = [(f"{group}-{name}", f"{group}-raw") for group, variants in COMPARISONS.items() for name in variants]
     pairs.extend((trial, trial.removesuffix("hybrid")+"raw") for trial in sorted(by_trial)
                  if re.fullmatch(r"replication-[c-e]-s\d+-hybrid", trial))
+    primary_pairs = (("matched-cnn", "original-cnn"), ("residual-cnn", "matched-cnn"),
+                     ("spectranet", "residual-cnn"), ("hybrid", "spectranet"), ("spectranet-v3", "hybrid"),
+                     ("residual-contrast", "residual-cnn"), ("hybrid-contrast", "hybrid"),
+                     ("v3-contrast", "spectranet-v3"))
+    pairs.extend((f"primary-{dataset}-{first}", f"primary-{dataset}-{second}")
+                 for dataset in "abc" for first, second in primary_pairs)
     pairs.extend([("more-sources-a-raw", "independent-a-raw"), ("diverse-channels-a-raw", "independent-a-raw"),
                   ("replication-c-temporal", "replication-c-denoising")])
     for candidate, control in pairs:

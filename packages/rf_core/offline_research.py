@@ -18,7 +18,7 @@ from .core import (grouped_intervals, metrics, normalize, reconstruction_quality
 from .hybrid import HybridSpectraNet
 from .open_set import energy, feature_scores, fit_feature_scores
 from .research_data import RESEARCH_FILES
-from .spectranet import SpectraNet
+from .research_models import build_research_model
 from .research_fit import checked_outputs, fit
 from .study import SCIENCE_FILES, Protocol, digest
 
@@ -26,6 +26,7 @@ from .study import SCIENCE_FILES, Protocol, digest
 class ResearchProfile(BaseModel):
     contrastive_temperature: float = Field(.1, ge=.02, le=2)
     export_embeddings: bool = False
+    architecture: Literal["original_cnn", "matched_cnn", "residual_cnn", "spectranet", "spectranet_v3"] = "spectranet"
     feature_mode: Literal["raw", "physical", "frequency", "hybrid"] = "raw"
     temporal_decoder: bool = False
     covariance_shrinkage: float = Field(.1, gt=0, le=1)
@@ -139,11 +140,12 @@ def run(root, output, holdout, cfg, *, resume=False, profile_sha=None):
     y = torch.tensor([known.index(row["label"]) for row in rows])
     snr = torch.tensor([row["snr"]/20 for row in rows], dtype=torch.float32) if cfg.snr_weight else torch.zeros(len(rows))
     reference = torch.from_numpy(clean) if clean is not None else x
-    if cfg.feature_mode == "raw" and not cfg.temporal_decoder:
-        model = SpectraNet(len(known), cfg.latent)
-    else:
-        model = HybridSpectraNet(len(known), cfg.latent, cfg.feature_mode, cfg.temporal_decoder)
+    model = build_research_model(len(known), cfg.model_dump())
+    if isinstance(model, HybridSpectraNet):
         model.fit_scaler(x[indices["train"]])
+    elif cfg.architecture.endswith("_cnn") and (cfg.snr_weight or cfg.reconstruction_weight
+                                                 or cfg.feature_mode != "raw" or cfg.temporal_decoder):
+        raise ValueError("Historical CNN profiles support raw I/Q classification and contrastive learning.")
     model.to(device)
     implementation = digest(Path("."), RESEARCH_FILES)
     identity = {"checksums": checksums, "profile_sha256": profile_sha, "implementation": implementation, "device": str(device),

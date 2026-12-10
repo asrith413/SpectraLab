@@ -1,0 +1,35 @@
+{
+  "training": {
+    "seed": 151,
+    "epochs": 14,
+    "batch_size": 128,
+    "schedule": "cosine",
+    "snr_weight": 0,
+    "reconstruction_weight": 0
+  },
+  "variants": {
+    "original-cnn": {"architecture": "original_cnn"},
+    "matched-cnn": {"architecture": "matched_cnn"},
+    "residual-cnn": {"architecture": "residual_cnn"},
+    "spectranet": {"architecture": "spectranet"},
+    "hybrid": {"architecture": "spectranet", "feature_mode": "hybrid"},
+    "spectranet-v3": {"architecture": "spectranet_v3", "feature_mode": "hybrid"},
+    "residual-contrast": {"architecture": "residual_cnn", "contrastive_weight": 0.1},
+    "hybrid-contrast": {"architecture": "spectranet", "feature_mode": "hybrid", "contrastive_weight": 0.1},
+    "v3-contrast": {"architecture": "spectranet_v3", "feature_mode": "hybrid", "contrastive_weight": 0.1}
+  },
+  "datasets": [
+    {"id": "primary-a", "dataset_seed": 202612111, "training_sources": 96, "length": 128,
+     "development_channels": ["awgn", "rayleigh", "rician"], "test_channels": ["awgn", "rayleigh", "rician"],
+     "variants": ["original-cnn", "matched-cnn", "residual-cnn", "spectranet", "hybrid", "spectranet-v3",
+                  "residual-contrast", "hybrid-contrast", "v3-contrast"]},
+    {"id": "primary-b", "dataset_seed": 202612112, "training_sources": 96, "length": 128,
+     "development_channels": ["awgn", "rayleigh", "rician"], "test_channels": ["awgn", "rayleigh", "rician"],
+     "variants": ["original-cnn", "matched-cnn", "residual-cnn", "spectranet", "hybrid", "spectranet-v3",
+                  "residual-contrast", "hybrid-contrast", "v3-contrast"]},
+    {"id": "primary-c", "dataset_seed": 202612113, "training_sources": 96, "length": 128,
+     "development_channels": ["awgn", "rayleigh", "rician"], "test_channels": ["awgn", "rayleigh", "rician"],
+     "variants": ["original-cnn", "matched-cnn", "residual-cnn", "spectranet", "hybrid", "spectranet-v3",
+                  "residual-contrast", "hybrid-contrast", "v3-contrast"]}
+  ]
+}

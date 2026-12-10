@@ -85,3 +85,32 @@ def test_channel_deterministic_and_supported(condition):
     assert len(a) == len(b) == 256
     assert np.isfinite(b).all() and np.mean(np.abs(b)**2) > 0
     np.testing.assert_array_equal(b, channel(a, np.random.default_rng(4), condition))
+
+
+def test_parameter_matched_cnn_keeps_all_residual_weights():
+    from packages.rf_core.research_models import build_research_model
+
+    with torch.random.fork_rng():
+        torch.manual_seed(153)
+        plain = build_research_model(3, {"architecture": "matched_cnn", "latent": 64})
+        torch.manual_seed(153)
+        residual = build_research_model(3, {"architecture": "residual_cnn", "latent": 64})
+        plain_weights = list(plain.parameters())
+        residual_weights = list(residual.parameters())
+        assert len(plain_weights) == len(residual_weights)
+        assert all(torch.equal(first, second) for first, second in zip(plain_weights, residual_weights, strict=True))
+        iq = torch.randn(4, 2, 128)
+        assert not torch.equal(plain(iq)["logits"], residual(iq)["logits"])
+
+
+def test_spectranet_v3_learns_local_temporal_statistic_weights():
+    from packages.rf_core.research_models import build_research_model
+
+    model = build_research_model(3, {"architecture": "spectranet_v3", "latent": 64, "feature_mode": "hybrid"})
+    x = torch.randn(4, 2, 128)
+    model.fit_scaler(x)
+    logits = model(x)["logits"]
+    logits.square().mean().backward()
+    assert logits.shape == (4, 3) and torch.isfinite(logits).all()
+    assert model.local_projection[0].weight.grad.abs().sum() > 0
+    assert model.local_mix.weight.grad.abs().sum() > 0
