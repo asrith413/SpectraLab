@@ -85,7 +85,31 @@ def replay_trial(path, manifest):
     return rows, scores, prediction, cut, result
 
 
-def synthetic(root):
+def audit_synthetic_cut(data, path, manifest):
+    local = read_json(data/"dataset-manifest.json")
+    if local["files"]["development.npz"] != manifest["input_files"]["development.npz"]:
+        raise ValueError("Cannot replay calibration against mismatched I/Q bytes.")
+    iq, _, rows = read_phase(data, "development", local["files"])
+    saved = read_json(path/"calibration.json")
+    model = build_research_model(len(manifest["known"]), manifest["profile"])
+    model.load_state_dict(torch.load(path/"spectranet.pt", map_location="cpu", weights_only=True))
+    model.eval()
+    chosen = [i for i, row in enumerate(rows) if row["split"] == "calibration"]
+    groups = {rows[i]["group"] for i in chosen}
+    if any(rows[i]["label"] not in manifest["known"] for i in chosen):
+        raise ValueError("Synthetic calibration contains an unknown label.")
+    if groups & {r["group"] for r in rows if r["split"] != "calibration"}:
+        raise ValueError("Synthetic calibration groups overlap fitting partitions.")
+    with torch.inference_mode():
+        embeddings = torch.cat([model(x)["embedding"] for x in torch.from_numpy(iq[chosen]).split(128)])
+    scores = feature_scores(embeddings, saved["embedding_fit"])["mahalanobis"].numpy()
+    cut = threshold(scores, manifest["profile"]["nominal_fpr"])
+    if not np.isclose(cut, saved["cuts"]["mahalanobis"], rtol=.0005, atol=.00005):
+        raise ValueError(f"Known-only cutoff replay differs for {path}.")
+    return {"count": len(chosen), "groups": len(groups), "cpu_replay_cut": cut}
+
+
+def synthetic(root, calibration_root=None):
     finals, evidence, paired = {}, {}, {}
     for path in sorted(root.glob("*/manifest.json")):
         manifest = read_json(path)
@@ -105,6 +129,7 @@ def synthetic(root):
                           "test": manifest["input_files"]["test.npz"]}
         if name.removeprefix(dataset+"-") not in FINALISTS:
             continue
+        calibration = audit_synthetic_cut(calibration_root/dataset, path.parent, manifest) if calibration_root else None
         labels = np.array([row["label"] for row in rows])
         known = manifest["known"]
         unknown = ~np.isin(labels, known)
@@ -120,7 +145,7 @@ def synthetic(root):
         for fpr in (.05, .10, .15, .20):
             curve[str(fpr)] = evaluate(rows, scores, scores > cap_cut(scores[~unknown], fpr), prediction, known, bootstrap=False)
         finals[name] = {"calibration_target": manifest["profile"]["nominal_fpr"], "cut": cut,
-                        "operating_point": original, "test_curve": curve, "strata": strata}
+                        "operating_point": original, "test_curve": curve, "strata": strata, "known_calibration": calibration}
         paired.setdefault(dataset, {})[name] = (rows, scores > cut, unknown)
     comparisons = {}
     for dataset, trials in paired.items():
@@ -155,6 +180,10 @@ def transfer(data, runs, historical):
     raw_duplicates = len(row_hashes(raw_dev) & row_hashes(raw_test))
     if raw_duplicates or row_hashes(dev) & row_hashes(test):
         raise ValueError("RadioML development and test share identical windows.")
+    # Check 64-sample exact overlaps at 32-sample strides on raw windows.
+    dev_segments = set.union(*(row_hashes(raw_dev[:, :, offset:offset+64]) for offset in (0, 32, 64)))
+    test_segments = set.union(*(row_hashes(raw_test[:, :, offset:offset+64]) for offset in (0, 32, 64)))
+    segment_overlap = len(dev_segments & test_segments)
     historical = read_json(historical)
     if historical["test_sha256"] != spec["files"]["test.npz"] or historical["dataset_manifest_sha256"] != sha(data/"dataset-manifest.json"):
         raise ValueError("RadioML replay input differs from the historical transfer protocol.")
@@ -199,8 +228,15 @@ def transfer(data, runs, historical):
                                 "global": evaluate(test_rows, scores, global_flags, prediction, known),
                                 "global_delta_ci_vs_frozen": intervals(test_rows, global_flags, unknown, frozen),
                                 "oracle_with_fallback": evaluate(test_rows, scores, oracle_flags, prediction, known),
-                                "oracle_policy": policy}
+                                "oracle_policy": policy,
+                                "snr_rows": {str(snr): {
+                                    name: evaluate([r for r, keep in zip(test_rows, mask) if keep],
+                                                   scores[mask], flags[mask], prediction[mask], known, bootstrap=False)
+                                    for name, flags in (("frozen", frozen), ("global", global_flags))}
+                                    for snr in spec["snr_db"]
+                                    for mask in [np.array([r["snr"] == snr for r in test_rows])]}}
     return {"manifest": spec, "development_test_exact_duplicates": raw_duplicates,
+            "development_test_stride32_exact_64sample_overlaps": segment_overlap,
             "calibration_windows": len(cal_rows), "calibration_surrogate_groups": len({r["group"] for r in cal_rows}),
             "test_windows": len(test_rows), "test_surrogate_groups": len({r["group"] for r in test_rows}),
             "uncertainty_unit": "archive-index surrogate block, not a physical capture", "trials": records}
@@ -227,7 +263,7 @@ def main():
         parser.add_argument(positional, type=Path)
     args = parser.parse_args()
     torch.set_num_threads(2)
-    result = {"handoff": verify_archive(args.handoff), "cuda": synthetic(args.cuda_runs),
+    result = {"handoff": verify_archive(args.handoff), "cuda": synthetic(args.cuda_runs, args.cpu_runs),
               "cpu": synthetic(args.cpu_runs), "radioml": transfer(args.radioml, args.cuda_runs, args.historical)}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     write_json(args.output, result)
