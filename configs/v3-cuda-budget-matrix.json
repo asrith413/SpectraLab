@@ -1,0 +1,28 @@
+{
+  "training": {
+    "seed": 149,
+    "batch_size": 128,
+    "schedule": "cosine",
+    "patience": 10,
+    "snr_weight": 0.1
+  },
+  "variants": {
+    "raw-20": {"feature_mode": "raw", "epochs": 20},
+    "raw-40": {"feature_mode": "raw", "epochs": 40},
+    "raw-60": {"feature_mode": "raw", "epochs": 60},
+    "raw-100": {"feature_mode": "raw", "epochs": 100},
+    "hybrid-20": {"feature_mode": "hybrid", "epochs": 20},
+    "hybrid-40": {"feature_mode": "hybrid", "epochs": 40}
+  },
+  "datasets": [
+    {
+      "id": "budget-f",
+      "dataset_seed": 202612109,
+      "training_sources": 144,
+      "length": 128,
+      "development_channels": ["awgn", "rayleigh", "rician"],
+      "test_channels": ["awgn", "rayleigh", "rician"],
+      "variants": ["raw-20", "raw-40", "raw-60", "raw-100", "hybrid-20", "hybrid-40"]
+    }
+  ]
+}
