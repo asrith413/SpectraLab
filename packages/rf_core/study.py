@@ -14,10 +14,13 @@ from uuid import uuid4
 import numpy as np
 from pydantic import BaseModel, Field, model_validator
 
-from .core import (METHODS, MODES, PARTITIONS, RATE, SCORE_DEFINITIONS, Config, add_noise,
+from .core import (METHODS, MODES, PARTITIONS, RATE, SCORE_DEFINITIONS, Config, ModelOptions, add_noise,
                    reference, rrc, sha, symbol_map, train_run, validate_split, write_json)
 
-SCIENCE_FILES = ("packages/rf_core/core.py", "packages/rf_core/study.py", "uv.lock")
+SCIENCE_FILES = (
+    "packages/rf_core/core.py", "packages/rf_core/models.py", "packages/rf_core/open_set.py",
+    "packages/rf_core/study.py", "packages/rf_core/classifier_benchmark.py", "uv.lock",
+)
 CONDITIONS = [f"{method}-{mode}" for method in METHODS for mode in MODES]
 
 
@@ -39,11 +42,16 @@ class Protocol(BaseModel):
     metrics: list[str]
     primary_scope: str
     promotion_rule: str
+    models: ModelOptions = Field(default_factory=ModelOptions)
+
+    @property
+    def conditions(self):
+        return [f"{method}-{mode}" for method in self.models.methods for mode in MODES]
 
     def config(self, seed, holdout):
         return Config(seed=seed,epochs=self.epochs,sources=sum(self.known_source_counts_per_class.values()),
                       fpr=self.nominal_fpr,known=self.known,unknown=[holdout],
-                      latent=self.latent,snrs=self.snrs)
+                      latent=self.latent,snrs=self.snrs,**self.models.model_dump())
 
     @model_validator(mode="after")
     def validate_matrix(self):
@@ -55,7 +63,7 @@ class Protocol(BaseModel):
             raise ValueError("Declare source counts for all four phases.")
         if any(not 12 <= n <= 200 for n in self.known_source_counts_per_class.values()):
             raise ValueError("Each phase requires 12 to 200 sources per known class.")
-        if self.comparison_reference not in CONDITIONS:
+        if self.comparison_reference not in self.conditions:
             raise ValueError("Select a known comparison reference.")
         for seed in self.training_seeds:
             for holdout in self.holdouts:
@@ -142,7 +150,7 @@ def freeze(path, config):
                          bin_rule="Adjacent SNR midpoint edges, left inclusive; closed min/max support",
                          sparsity="max(12, ceil(1 / target)) windows and independent source groups",
                          fallback="Known global threshold for sparse, out-of-range or missing SNR",
-                         score_definitions=SCORE_DEFINITIONS, conditions=CONDITIONS,
+                         score_definitions={key:SCORE_DEFINITIONS[key] for key in protocol.models.methods}, conditions=protocol.conditions,
                          training_budget=f"{protocol.epochs} epochs per model; one thread pair per run",
                          confidence_supervision="CNN uses known class IDs. AE and DAE use paired inputs and are label-free within known training scope.")))
     print("Frozen",path,code_revision,sha(path/"freeze.json"),flush=True)
@@ -219,7 +227,7 @@ def summarize(path,output):
             if digest(source,manifest["files"]) != manifest["files"] or sha(path/"freeze.json") != manifest["study"]["freeze_sha"]:
                 raise ValueError("Run checksum does not match its frozen provenance.")
             result = json.loads((source/"evaluation.json").read_text())
-            if set(result) != set(CONDITIONS):
+            if set(result) != set(protocol.conditions):
                 raise ValueError("A prespecified condition is missing.")
             policies = json.loads((source/"calibration.json").read_text())
             scored = defaultdict(list)
@@ -239,13 +247,16 @@ def summarize(path,output):
                         **{k:metric[k] for k in ("count","known","unknown","source_groups","prevalence","recall","fpr","auroc","average_precision","known_accuracy","reference_mse")},
                         recall_low=(interval.get("recall") or [None,None])[0],recall_high=(interval.get("recall") or [None,None])[1],
                         fpr_low=(interval.get("fpr") or [None,None])[0],fpr_high=(interval.get("fpr") or [None,None])[1]))
+            quality_path = source/"signal-quality.json"
+            quality = {"signal_quality": json.loads(quality_path.read_text())} if "signal-quality.json" in manifest["files"] else {}
             runs.append(dict(holdout=holdout,seed=seed,run=manifest["id"],fingerprint=manifest["fingerprint"],
+                             **quality,
                              metrics=result,calibration=policies,paired_deltas=paired,counts=manifest["counts"],
                              heldout_test_file_sha=manifest["study"]["heldout_test_file_sha"]))
     summary = dict(protocol_id=protocol.protocol_id,protocol_sha=lock["protocol_sha"],freeze_sha=sha(path/"freeze.json"),
         revision=lock["revision"],nominal_fpr=protocol.nominal_fpr,dataset_seed=protocol.dataset_seed,
         training_seeds=protocol.training_seeds,known=protocol.known,holdouts=protocol.holdouts,snrs=protocol.snrs,
-        scope=protocol.primary_scope,conditions=CONDITIONS, comparison_reference=protocol.comparison_reference,
+        scope=protocol.primary_scope,conditions=protocol.conditions, comparison_reference=protocol.comparison_reference,
         paired_bootstrap_draws=protocol.paired_bootstrap_draws,runs=runs)
     output.mkdir(parents=True,exist_ok=True)
     write_json(output/"summary.json",summary)

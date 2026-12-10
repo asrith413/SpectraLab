@@ -1,7 +1,7 @@
 "use client";
 import {useMemo,useState} from "react";
 import {ChartNoAxesCombined, FileDown, FlaskConical, Target} from "lucide-react";
-import {BUNDLES,bundleLabel,download,Evaluation,Manifest,Metrics,num,pct,Policy,scoreDescription} from "./pilot";
+import {bundleLabel,download,Evaluation,Manifest,Metrics,num,pct,Policy,scoreDescription} from "./pilot";
 import {Chart,PALETTE} from "./charts";
 
 function MetricValue({row,metric,rate=false}:{row:Metrics;metric:"recall"|"fpr"|"auroc"|"known_accuracy"|"average_precision"|"reference_mse"|"precision"|"f1";rate?:boolean}){
@@ -12,7 +12,7 @@ function MetricValue({row,metric,rate=false}:{row:Metrics;metric:"recall"|"fpr"|
 }
 
 export function Results({manifest,evaluation,calibration,comparison=false}:{manifest:{id:string;config:Pick<Manifest["config"],"known"|"unknown"|"fpr">};evaluation:Record<string,Evaluation>;calibration:Record<string,Policy>;comparison?:boolean}){
- const conditions=BUNDLES.filter(x=>evaluation[x]);
+ const conditions=Object.keys(evaluation).filter(x=>calibration[x]);
  const [selection,setSelection]=useState("dae-estimated"),[alternative,setAlternative]=useState("");
  const bundle=evaluation[selection]?selection:conditions[0];
  const result=evaluation[bundle], policy=calibration[bundle];

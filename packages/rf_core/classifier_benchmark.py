@@ -11,43 +11,8 @@ from sklearn.metrics import confusion_matrix, f1_score
 from torch import nn
 
 from .core import PARTITIONS, Predictor, fit, normalize, sha, validate_split, write_json
+from .models import ResidualPredictor
 from .study import SCIENCE_FILES, Protocol, digest, load_phase
-
-
-class ResidualBlock(nn.Module):
-    def __init__(self, channels):
-        super().__init__()
-        self.layers = nn.Sequential(
-            nn.Conv1d(channels, channels, 3, padding=1, bias=False),
-            nn.BatchNorm1d(channels),
-            nn.ReLU(),
-            nn.Conv1d(channels, channels, 3, padding=1, bias=False),
-            nn.BatchNorm1d(channels),
-        )
-
-    def forward(self, x):
-        return torch.relu(x + self.layers(x))
-
-
-class ResidualPredictor(nn.Module):
-    def __init__(self, outputs):
-        super().__init__()
-        self.layers = nn.Sequential(
-            nn.Conv1d(2, 16, 7, stride=2, padding=3, bias=False),
-            nn.BatchNorm1d(16),
-            nn.ReLU(),
-            ResidualBlock(16),
-            nn.Conv1d(16, 32, 5, stride=2, padding=2, bias=False),
-            nn.BatchNorm1d(32),
-            nn.ReLU(),
-            ResidualBlock(32),
-            nn.AdaptiveAvgPool1d(1),
-            nn.Flatten(),
-            nn.Linear(32, outputs),
-        )
-
-    def forward(self, x):
-        return self.layers(x)
 
 
 def evaluate_predictions(rows, predictions, classes, snrs):

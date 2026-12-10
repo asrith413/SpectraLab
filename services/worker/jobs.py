@@ -131,7 +131,9 @@ def execute(id_):
                 work=temp/id_
                 run_manifest=train_run(work,cfg,emit=emit,cancelled=stopped,dataset=dataset, sampling=sampling)
                 public=dict(run=run_manifest,scope=scope)
-                required=TRAIN_ARTIFACTS
+                required=(*TRAIN_ARTIFACTS, "training.json")
+                required += tuple(name for name in ("embedding.json", "signal-quality.json")
+                                  if name in run_manifest["files"])
             elif run["kind"]=="report":
                 emit("Rendering report")
                 with engine.connect() as con:

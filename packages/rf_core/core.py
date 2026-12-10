@@ -5,14 +5,18 @@ import math
 import platform
 import subprocess
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import scipy
 import torch
 from pydantic import BaseModel, Field, model_validator
 from scipy.signal import upfirdn
-from sklearn.metrics import average_precision_score, roc_auc_score
+from sklearn.metrics import average_precision_score, roc_auc_score, roc_curve
 from torch import nn
+
+from .models import BottleneckReconstructor, MLPPredictor, ResidualPredictor, reconstruction_loss
+from .open_set import energy, feature_scores, fit_feature_scores
 
 CLASSES = ("BPSK", "QPSK", "8PSK", "16QAM", "4PAM", "16PSK", "64QAM")
 SNRS = (-12, -6, 0, 6, 12, 18)
@@ -24,7 +28,18 @@ SCORE = "normalized-input-reconstruction-mse-v1"
 CONFIDENCE_SCORE = "one-minus-max-known-softmax-v1"
 METHODS = ("ae", "dae", "cnn")
 QUANTILE = "higher"
-SCORE_DEFINITIONS = {method: CONFIDENCE_SCORE if method == "cnn" else SCORE for method in METHODS}
+SCORE_DEFINITIONS = {
+    "ae": SCORE, "dae": SCORE, "cnn": CONFIDENCE_SCORE,
+    "energy": "negative-temperature-logsumexp-v1",
+    "mahalanobis": "minimum-squared-regularized-mahalanobis-v1",
+    "prototype": "minimum-squared-euclidean-prototype-v1",
+}
+FEATURE_METHODS = ("mahalanobis", "prototype")
+SCORE_DESCRIPTIONS = {
+    "energy": "Negative temperature-scaled log-sum-exp of known-class logits",
+    "mahalanobis": "Squared distance to the nearest known-class centroid with regularized covariance",
+    "prototype": "Squared Euclidean embedding distance to the nearest known-class centroid",
+}
 
 
 def detector_files(bundle):
@@ -32,13 +47,38 @@ def detector_files(bundle):
         method, mode = bundle.split("-")
     except ValueError as exc:
         raise ValueError("Detector bundle is unavailable.") from exc
-    if method not in METHODS or mode not in MODES:
+    if method not in SCORE_DEFINITIONS or mode not in MODES:
         raise ValueError("Detector bundle is unavailable.")
-    weights = () if method == "cnn" else (method.upper()+".pt",)
-    return ("manifest.json", "calibration.json", "classifier.pt", "snr.pt", *weights)
+    weights = (method.upper()+".pt",) if method in ("ae", "dae") else ()
+    statistics = ("embedding.json",) if method in FEATURE_METHODS else ()
+    return ("manifest.json", "calibration.json", "classifier.pt", "snr.pt", *weights, *statistics)
 
 
-class Config(BaseModel):
+class ModelOptions(BaseModel):
+    classifier: Literal["cnn", "residual_cnn", "mlp"] = "cnn"
+    reconstruction: Literal["historical", "bottleneck", "residual_bottleneck"] = "historical"
+    bottleneck: Literal[16, 32, 64, 128] = 32
+    denoising_frequency_weight: float = Field(0, ge=0, le=1)
+    mlp_widths: list[int] = Field(default_factory=lambda: [128, 64], min_length=1, max_length=4)
+    mlp_dropout: float = Field(0.1, ge=0, le=0.5)
+    open_set_scores: list[Literal["energy", "mahalanobis", "prototype"]] = Field(default_factory=list, max_length=3)
+    energy_temperature: float = Field(1, ge=0.05, le=20)
+    covariance_shrinkage: float = Field(0.1, gt=0, le=1)
+
+    @model_validator(mode="after")
+    def validate_models(self):
+        if any(width < 8 or width > 256 for width in self.mlp_widths):
+            raise ValueError("MLP layer widths must be within 8 to 256.")
+        if len(set(self.open_set_scores)) != len(self.open_set_scores):
+            raise ValueError("Open-set scores must be unique.")
+        return self
+
+    @property
+    def methods(self):
+        return (*METHODS, *self.open_set_scores)
+
+
+class Config(ModelOptions):
     seed: int = Field(42, ge=0, le=2**31 - 1)
     epochs: int = Field(10, ge=2, le=40)
     sources: int = Field(160, ge=80, le=600)
@@ -204,6 +244,20 @@ class Predictor(nn.Module):
         return self.head(self.features(x))
 
 
+def build_classifier(cfg):
+    if cfg.classifier == "residual_cnn":
+        return ResidualPredictor(len(cfg.known))
+    if cfg.classifier == "mlp":
+        return MLPPredictor(len(cfg.known), cfg.mlp_widths, cfg.mlp_dropout)
+    return Predictor(len(cfg.known))
+
+
+def build_reconstructor(cfg):
+    if cfg.reconstruction == "historical":
+        return Reconstructor(cfg.latent)
+    return BottleneckReconstructor(cfg.bottleneck, cfg.reconstruction == "residual_bottleneck")
+
+
 def fit(model, x, y, train, validation, cfg, name, emit, cancelled, loss):
     rng = np.random.default_rng(cfg.seed)
     optimizer = torch.optim.AdamW(model.parameters(), lr=.002)
@@ -293,6 +347,37 @@ def metrics(scores, decisions, labels, classes, predicted):
                     **({"f1":"The subset contains no held-out windows or rejections."} if not p+tp+fp else {})})
 
 
+def rejection_metrics(scores, unknown, correct_known):
+    if not unknown.any() or unknown.all():
+        return {"fpr_at_95_tpr": None, "oscr": None}
+    fpr, tpr, _ = roc_curve(unknown, scores)
+    ordered = np.argsort(scores, kind="stable")
+    cutoff = np.r_[np.flatnonzero(np.diff(scores[ordered])), len(ordered)-1]
+    accepted_unknown = np.cumsum(unknown[ordered])[cutoff] / unknown.sum()
+    accepted_correct = np.cumsum(correct_known[ordered])[cutoff] / (~unknown).sum()
+    return {"fpr_at_95_tpr": float(fpr[tpr >= .95].min()),
+            "oscr": float(np.trapezoid(np.r_[0, accepted_correct], np.r_[0, accepted_unknown]))}
+
+
+def reconstruction_quality(observed, clean, reconstruction):
+    error = np.mean((clean - reconstruction)**2, axis=(1, 2))
+    received_error = np.mean((clean - observed)**2, axis=(1, 2))
+    valid = (error > 0) & (received_error > 0)
+    out = reconstruction.reshape(len(clean), -1)
+    target = clean.reshape(len(clean), -1)
+    out = out - out.mean(axis=1, keepdims=True)
+    target = target - target.mean(axis=1, keepdims=True)
+    denominator = np.linalg.norm(out, axis=1) * np.linalg.norm(target, axis=1)
+    correlation = np.sum(out * target, axis=1)[denominator > 0] / denominator[denominator > 0]
+    return {
+        "reference_mse": float(error.mean()),
+        "reference_rmse": float(np.sqrt(error.mean())),
+        "waveform_correlation": float(correlation.mean()) if correlation.size else None,
+        "mean_output_snr_gain_db": float(np.mean(10*np.log10(received_error[valid]/error[valid]))) if valid.any() else None,
+        "defined_snr_windows": int(valid.sum()),
+    }
+
+
 def grouped_intervals(rows, decisions, mask, unknown, seed):
     rng = np.random.default_rng(seed)
     result = {}
@@ -330,13 +415,18 @@ def export_layers(model):
     return out
 
 
-def score_models(x, models, classifier, estimator, clean=None):
+def score_models(x, models, classifier, estimator, clean=None, *, cfg=None, feature_state=None):
     scores, references = {}, {}
     with torch.no_grad():
         estimated = estimator(x).numpy()[:,0]*18
         logits = classifier(x)
         predicted = logits.argmax(1).numpy()
         scores["cnn"] = (1 - logits.softmax(1).amax(1)).numpy()
+        if cfg is not None and "energy" in cfg.open_set_scores:
+            scores["energy"] = energy(logits, cfg.energy_temperature).numpy()
+        if feature_state is not None:
+            distances = feature_scores(classifier.features(x), feature_state)
+            scores.update({name: distances[name].numpy() for name in cfg.open_set_scores if name in distances})
         for method, model in models.items():
             reconstruction = model(x)
             scores[method] = ((x-reconstruction)**2).mean((1,2)).numpy()
@@ -378,6 +468,10 @@ def bundle_results(cfg, rows, raw, references, estimates, predictions, calibrati
 
         def summary(mask, interval=False):
             scored = metrics(scores[mask], decisions[mask], unknown[mask], labels[mask], predicted[mask])
+            if cfg.open_set_scores:
+                scoped_unknown = unknown[mask]
+                scored.update(rejection_metrics(scores[mask], scoped_unknown,
+                                                ~scoped_unknown & (labels[mask] == predicted[mask])))
             scored["reference_mse"] = float(denoise[mask].mean()) if denoise is not None else None
             scored["source_groups"] = len({rows[i]["group"] for i in np.flatnonzero(mask)})
             if denoise is None:
@@ -402,6 +496,8 @@ def bundle_results(cfg, rows, raw, references, estimates, predictions, calibrati
 
 def train_run(path, cfg, emit=lambda *args: None, cancelled=lambda: False, dataset=None, portable=False,
               sampling=None, *, frozen_test=None, study_details=None):
+    if portable and (cfg.classifier != "cnn" or cfg.reconstruction != "historical" or cfg.open_set_scores):
+        raise ValueError("Browser export currently supports the historical architectures and scores.")
     path = Path(path)
     path.mkdir(parents=True, exist_ok=False)
     torch.set_num_threads(2)
@@ -424,24 +520,44 @@ def train_run(path, cfg, emit=lambda *args: None, cancelled=lambda: False, datas
     y_labels = torch.tensor([cfg.known.index(r["label"]) for r in rows])
     mse = nn.MSELoss()
     models = {}
+    history = []
+
+    def record(stage, epoch, epochs, validation_loss):
+        history.append(dict(stage=stage, epoch=epoch, epochs=epochs, validation_loss=validation_loss))
+        emit(stage, epoch, epochs, validation_loss)
+
     for method, objective in (("ae", x), ("dae", target)):
         torch.manual_seed(cfg.seed)
-        models[method] = fit(Reconstructor(cfg.latent), x, objective, train, val, cfg,
-                             "Training "+method.upper(), emit, cancelled, mse)
+        loss = mse
+        if method == "dae" and cfg.denoising_frequency_weight:
+            loss = lambda prediction, target: reconstruction_loss(prediction, target, cfg.denoising_frequency_weight)
+        models[method] = fit(build_reconstructor(cfg), x, objective, train, val, cfg,
+                             "Training "+method.upper(), record, cancelled, loss)
         torch.save(models[method].state_dict(), path/(method.upper()+".pt"))
     snr_model = fit(Predictor(1), x, torch.tensor(snrs[:,None]/18, dtype=torch.float32),
-                    train, val, cfg, "Training SNR estimator", emit, cancelled, mse)
-    classifier = fit(Predictor(len(cfg.known)), x, y_labels, train, val, cfg,
-                     "Training classifier", emit, cancelled, nn.CrossEntropyLoss())
+                    train, val, cfg, "Training SNR estimator", record, cancelled, mse)
+    classifier = fit(build_classifier(cfg), x, y_labels, train, val, cfg,
+                     "Training classifier", record, cancelled, nn.CrossEntropyLoss())
+    with torch.inference_mode():
+        for phase, indices in (("train", train), ("validation", val)):
+            accuracy = float((classifier(x[indices]).argmax(dim=1) == y_labels[indices]).float().mean())
+            history.append(dict(stage="Classifier checkpoint", phase=phase, accuracy=accuracy))
+    write_json(path/"training.json", history)
+    feature_state = None
+    if set(cfg.open_set_scores).intersection(FEATURE_METHODS):
+        with torch.inference_mode():
+            feature_state = fit_feature_scores(classifier.features(x[train]).numpy(),
+                                                y_labels[train].numpy(), len(cfg.known), cfg.covariance_shrinkage)
+        write_json(path/"embedding.json", feature_state)
     torch.save(snr_model.state_dict(), path/"snr.pt")
     torch.save(classifier.state_dict(), path/"classifier.pt")
 
     emit("Calibrating on independent known sources", 0, 0, None)
-    training_cut_scores, _, estimated, _ = score_models(x[cal], models, classifier, snr_model)
+    training_cut_scores, _, estimated, _ = score_models(x[cal], models, classifier, snr_model, cfg=cfg, feature_state=feature_state)
     groups = [rows[i]["group"] for i in cal]
     calibration = {f"{method}-{mode}":calibrate(training_cut_scores[method],
                           estimated if mode == "estimated" else snrs[cal], cfg, mode, groups)
-                   for method in METHODS for mode in MODES}
+                   for method in cfg.methods for mode in MODES}
     write_json(path/"calibration.json", calibration)
     if cancelled():
         raise InterruptedError("Cancelled before evaluation.")
@@ -449,8 +565,18 @@ def train_run(path, cfg, emit=lambda *args: None, cancelled=lambda: False, datas
     iq_test, refs_test, rows_test = load_test()
     validate_split(rows+rows_test, cfg)
     xt, ct = normalize(iq_test, refs_test)
-    scored = score_models(torch.from_numpy(xt), models, classifier, snr_model, torch.from_numpy(ct))
+    scored = score_models(torch.from_numpy(xt), models, classifier, snr_model, torch.from_numpy(ct),
+                          cfg=cfg, feature_state=feature_state)
     evaluation, samples = bundle_results(cfg, rows_test, *scored, calibration)
+    if cfg.reconstruction != "historical" or cfg.open_set_scores:
+        with torch.inference_mode():
+            write_json(path/"signal-quality.json", {
+                "reconstruction": {name: reconstruction_quality(xt, ct, model(torch.from_numpy(xt)).numpy())
+                                   for name, model in models.items()},
+                "snr_nominal_mae_db": float(np.mean(np.abs(scored[2] - [row["snr"] for row in rows_test]))),
+                "snr_nominal_rmse_db": float(np.sqrt(np.mean(
+                    (scored[2] - [row["snr"] for row in rows_test])**2))),
+            })
     write_json(path/"scores.json", samples)
     write_json(path/"evaluation.json", evaluation)
     np.savez(path/"dataset.npz", iq=np.concatenate((iq, iq_test)), reference_iq=np.concatenate((refs, refs_test)))
@@ -472,7 +598,10 @@ def train_run(path, cfg, emit=lambda *args: None, cancelled=lambda: False, datas
                     counts={name:len(subset) for name,subset in ids.items()},
                     sample_rate=RATE if dataset is None else sampling[0] if sampling else None,
                     snr_origin="nominal simulation target" if dataset is None else sampling[1] if sampling else "provided manifest",
-                    input=VERSION, score=SCORE, score_definitions=SCORE_DEFINITIONS,
+                    input=VERSION, score=SCORE, score_definitions={key:SCORE_DEFINITIONS[key] for key in cfg.methods},
+                    architectures=dict(classifier=cfg.classifier, reconstruction=cfg.reconstruction,
+                                       latent_scalars=16*cfg.latent if cfg.reconstruction == "historical" else cfg.bottleneck,
+                                       classifier_parameters=sum(param.numel() for param in classifier.parameters())),
                     publication="confirmatory" if study_details else "evaluated",
                     weighting="one vote per received window", study=study_details,
                     versions=dict(python=platform.python_version(), torch=torch.__version__,
@@ -492,8 +621,9 @@ def infer(path, bundle, iq, snr=None):
     policies = json.loads((path/"calibration.json").read_text())
     if bundle not in policies:
         raise ValueError("Detector bundle is unavailable.")
-    classifier, estimator = Predictor(len(cfg.known)), Predictor(1)
-    model = None if method == "cnn" else Reconstructor(cfg.latent)
+    classifier, estimator = build_classifier(cfg), Predictor(1)
+    model = build_reconstructor(cfg) if method in ("ae", "dae") else None
+    state = None
     try:
         for file in required_files[1:]:
             if sha(path/file) != manifest["files"][file]:
@@ -504,6 +634,8 @@ def infer(path, bundle, iq, snr=None):
         for module,file in modules:
             module.load_state_dict(torch.load(path/file, weights_only=True, map_location="cpu"))
             module.eval()
+        if method in FEATURE_METHODS:
+            state = json.loads((path/"embedding.json").read_text())
     except (OSError, KeyError, RuntimeError) as exc:
         raise ValueError("Detector bundle is incomplete or incompatible.") from exc
     x = torch.from_numpy(normalize(np.asarray(iq,dtype=np.float32)[None])[0])
@@ -511,7 +643,14 @@ def infer(path, bundle, iq, snr=None):
     with torch.no_grad():
         logits = classifier(x)
         y = model(x) if model is not None else None
-        raw = float(((x-y)**2).mean()) if y is not None else float(1-logits.softmax(1).amax())
+        if y is not None:
+            raw = float(((x-y)**2).mean())
+        elif method == "energy":
+            raw = float(energy(logits, cfg.energy_temperature)[0])
+        elif state is not None:
+            raw = float(feature_scores(classifier.features(x), state)[method][0])
+        else:
+            raw = float(1-logits.softmax(1).amax())
         estimate = float(estimator(x)[0,0]*18)
         label = cfg.known[int(logits.argmax(1)[0])]
     policy = policies[bundle]
@@ -521,4 +660,5 @@ def infer(path, bundle, iq, snr=None):
                 snr_source={"oracle":"nominal provided","estimated":"frozen estimator","global":"not used"}[policy["mode"]],
                 snr_bin=nominal, decision="suspected_unknown" if raw>cut else "accepted_known",
                 classifier=label if raw<=cut else None, observed=x[0].tolist(), reconstruction=y[0].tolist() if y is not None else None,
-                bundle=bundle,input_version=VERSION,score_version=SCORE_DEFINITIONS[method],fingerprint=manifest["fingerprint"])
+                bundle=bundle,input_version=VERSION,**({"score_definition": SCORE_DESCRIPTIONS[method]} if method in SCORE_DESCRIPTIONS else {}),
+                score_version=SCORE_DEFINITIONS[method],fingerprint=manifest["fingerprint"])

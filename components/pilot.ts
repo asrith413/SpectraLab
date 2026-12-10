@@ -10,8 +10,13 @@ export type Pilot = {manifest:Manifest;examples:Sample[];evaluation:Record<strin
 export const BUNDLES = ["ae-global","ae-oracle","ae-estimated","dae-global","dae-oracle","dae-estimated","cnn-global","cnn-oracle","cnn-estimated"];
 export const bundleLabel = (name:string) => name.toUpperCase().replace("-", " / ").replace("ORACLE","NOMINAL SNR").replace("ESTIMATED","ESTIMATED SNR");
 export const RECONSTRUCTION_SCORE="Mean squared difference between the normalized received window and its reconstruction.";
-export const CNN_SCORE="One minus the CNN’s highest softmax score for a known class.";
-export const scoreDescription=(bundle:string,explicit?:string)=>explicit&&!/^[a-z0-9-]+-v[0-9]+$/.test(explicit)?explicit:bundle.startsWith("cnn-")?CNN_SCORE:RECONSTRUCTION_SCORE;
+export const CNN_SCORE="One minus the classifier’s highest softmax score for a known class.";
+const EXTRA_SCORE_TEXT:Record<string,string>={
+  energy:"Negative temperature-scaled log-sum-exp of known-class logits.",
+  mahalanobis:"Squared distance to the nearest known-class centroid with regularized covariance.",
+  prototype:"Squared Euclidean embedding distance to the nearest known-class centroid."
+};
+export const scoreDescription=(bundle:string,explicit?:string)=>explicit&&!/^[a-z0-9-]+-v[0-9]+$/.test(explicit)?explicit:(EXTRA_SCORE_TEXT[bundle.split("-")[0]]??(bundle.startsWith("cnn-")?CNN_SCORE:RECONSTRUCTION_SCORE));
 export type SavedAnalysis={id:string;created:string;calibrated:Result;override:number|null;exploration:{decision:Result["decision"]}|null;manifest:Manifest;sample:Sample};
 export const pct = (n:number|null|undefined) => n == null ? "—" : (n*100).toFixed(1)+"%";
 export const num = (n:number|null|undefined, places=3) => n == null ? "—" : n.toFixed(places);
