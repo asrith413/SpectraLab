@@ -59,6 +59,8 @@ Playwright creates an isolated temporary workspace and starts its own API on por
 - [Architecture and deployment](docs/architecture.md)
 - [Data and methodology](docs/methodology.md)
 - [Known-class classifier benchmark and confusion matrices](docs/classifier-benchmark.md)
+- [V2 experiments and reproducibility](docs/v2-research-report.md)
+- [V2 implementation progress](docs/SPECTRALAB_V2_PROGRESS.md)
 - [Verification results and limits](docs/verification.md)
 - [OpenAPI contract](packages/api_client/openapi.json) and interactive docs at [localhost:8000/docs](http://127.0.0.1:8000/docs)
 

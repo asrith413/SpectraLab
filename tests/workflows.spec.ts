@@ -148,3 +148,13 @@ test("workspace displays a connection failure and can recover from it",async({pa
  await page.getByRole("button",{name:"Retry connection"}).click();
  await expect(page.getByRole("heading",{name:"Workspace overview"})).toBeVisible();
 });
+
+test("research explorer shows measured scores and checkpoint attribution", async ({page}) => {
+  await page.goto("/research/");
+  await expect(page.getByRole("heading", {name:"Neural Network Explorer"})).toBeVisible();
+  await expect(page.getByRole("region", {name:"Measured score comparison"})).toBeVisible();
+  await page.getByLabel("Detector score").selectOption("energy-global");
+  await expect(page.getByRole("heading", {name:"SpectraNet checkpoint attribution"})).toBeVisible();
+  await page.getByLabel("Activation", {exact:true}).selectOption("tanh");
+  await expect(page.getByText("-0.762", {exact:true})).toBeVisible();
+});

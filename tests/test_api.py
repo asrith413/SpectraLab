@@ -254,3 +254,26 @@ def test_publication_is_complete_immutable_and_checksummed(env,tmp_path):
             pass
     limited=client.post(PREFIX+"/datasets",content="x"*131073,headers={"Content-Type":"application/json"})
     assert limited.status_code==413
+
+
+def test_worker_publishes_v2_score_statistics_and_supports_signed_thresholds(env):
+    client, _ = env
+    response = client.post(PREFIX + "/experiments/pilot/runs", json={
+        "epochs": 2, "sources": 80, "snrs": [-6, 6, 18],
+        "classifier": "residual_cnn", "reconstruction": "bottleneck", "bottleneck": 16,
+        "open_set_scores": ["energy", "mahalanobis"],
+    }, headers={"Idempotency-Key": "v2-model"})
+    assert response.status_code == 202, response.text
+    run = response.json()["id"]
+    jobs.execute(run)
+    route = PREFIX + f"/runs/{run}"
+    row = client.get(route).json()
+    assert row["state"] == "succeeded", row
+    sample = client.get(route+"/samples").json()[0]
+    body = {"run": run, "sample_id": sample["id"]}
+    for bundle in ("energy-global", "mahalanobis-global"):
+        score = client.post(PREFIX+f"/models/{bundle}/infer", json=body)
+        assert score.status_code == 200, score.text
+        assert score.json()["reconstruction"] is None
+    saved = client.post(PREFIX+"/analyses", json={**body, "bundle": "energy-global", "override": -2})
+    assert saved.status_code == 201, saved.text

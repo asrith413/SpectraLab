@@ -1,0 +1,9 @@
+{
+  "epochs": 2,
+  "batch_size": 96,
+  "snr_weight": 0.2,
+  "reconstruction_weight": 0.2,
+  "contrastive_weight": 0.1,
+  "device": "auto",
+  "mixed_precision": true
+}
