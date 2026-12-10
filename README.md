@@ -4,7 +4,16 @@ SpectraLab is a web platform for noise-aware, open-set RF modulation detection. 
 
 ## Run the research workspace locally
 
-Use Node 24, pnpm 11, Python 3.12, and uv. The quickest development path uses SQLite and a local dispatcher. Run from the extracted source root.
+Clone the `spectralab-v7-research` branch (do not omit `-b`, as `main` is an older revision):
+
+```sh
+git clone -b spectralab-v7-research https://github.com/asrith413/SpectraLab.git
+cd SpectraLab
+```
+
+Use Node 24+, pnpm 11, Python 3.12, and uv. The quickest development path uses SQLite and a local dispatcher. Run from the repository root.
+
+### macOS / Linux (`sh`)
 
 ```sh
 uv sync --frozen
@@ -18,7 +27,27 @@ uv run python -m services.api.bootstrap
 uv run uvicorn services.api.app:app --host 127.0.0.1 --port 8000
 ```
 
-In another terminal run `pnpm dev` and visit [the workspace](http://127.0.0.1:3000/app/). The local API uses a seeded researcher identity when development mode is explicitly enabled. Start under **Experiments** to generate a dataset and train the pilot. For a quick run choose 80 sources and two epochs. Inspect the completed run, then open **Detection Lab** to reproduce a prediction and save an analysis. Use **Reports** to request an export.
+In another terminal run `pnpm dev` and visit [the workspace](http://127.0.0.1:3000/app/).
+
+### Windows (PowerShell)
+
+```powershell
+uv sync --frozen
+npx --yes pnpm@11.25.0 install --frozen-lockfile
+New-Item -ItemType Directory -Force artifacts | Out-Null
+Get-Content .env.example | ForEach-Object { if ($_ -match '^([A-Za-z0-9_]+)=(.*)$') { [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process') } }
+uv run alembic upgrade head
+uv run python -m services.api.bootstrap
+.venv\Scripts\python.exe -m uvicorn services.api.app:app --host 127.0.0.1 --port 8000
+```
+
+In another PowerShell terminal, start the frontend and visit [the workspace](http://127.0.0.1:3000/app/):
+
+```powershell
+node scripts/dev.mjs
+```
+
+The local API uses a seeded researcher identity when development mode is explicitly enabled. Start under **Experiments** to generate a dataset and train the pilot. For a quick run choose 80 sources and two epochs. Inspect the completed run, then open **Detection Lab** to reproduce a prediction and save an analysis. Use **Reports** to request an export.
 
 Docker Compose starts PostgreSQL, Redis, an outbox dispatcher, a Celery CPU worker, the API, and the static web client. Run `docker compose up --build` from the root and visit the same workspace. Compose initializes the development workspace and binds published ports to loopback.
 
@@ -117,3 +146,16 @@ Use the [Kaggle](notebooks/SpectraLab_V3_Kaggle.ipynb) or [Colab](notebooks/Spec
 ### Six-model GPU comparison
 
 The [primary comparison](docs/v3-primary-results.md) retrains the original CNN, its parameter-matched control, the residual CNN, original SpectraNet, the hybrid RF network and proposed SpectraNet-V3 on fresh shared datasets. The parameter-matched control matches the residual CNN. Three metric-learning variants use their corresponding no-contrastive models as controls. Use the [pinned primary Kaggle notebook](notebooks/SpectraLab_V3_Kaggle_Primary.ipynb) and the [primary protocol](docs/V3_PRIMARY_GPU_PROTOCOL.md).
+
+## V7 robustness research handoff
+
+The [V7 report](docs/v7-research-report.md) documents the verified V6 replay, clean and held-out channel diagnosis, independent screening, and RadioML simulation results. Balanced training reduced clean false alarms, while weak near-family separation and held-out channel performance failed the research gates. The V7 confirmation set is sealed. All research checkpoints remain experimental and the application keeps its existing default.
+
+| Matched comparison | V6 signal features | V7 balanced signal features |
+| --- | ---: | ---: |
+| Clean synthetic FPR, screen seeds 281 / 283 | 98.96% / 95.31% | 13.54% / 14.06% |
+| Held-out channel B FPR, same seeds | 60.59% / 59.90% | 37.33% / 38.98% |
+| RadioML 64QAM recall, same archive blocks | 4.43% | 12.24% |
+| RadioML raw AUROC, same archive blocks | .604 | .685 |
+
+On those RadioML blocks, separately calibrated SpectraNet-V3 achieved 17.71% 64QAM recall and .752 AUROC. Physical recording independence has yet to be established. Reproduction commands, calibration support, score provenance and the [OTA capture dependency](docs/v6-ota-capture-protocol.md) are in the report. The [progress record](docs/SPECTRALAB_V7_PROGRESS.md) identifies the frozen candidate and evidence locations.
