@@ -117,3 +117,16 @@ Use the [Kaggle](notebooks/SpectraLab_V3_Kaggle.ipynb) or [Colab](notebooks/Spec
 ### Six-model GPU comparison
 
 The [primary comparison](docs/v3-primary-results.md) retrains the original CNN, its parameter-matched control, the residual CNN, original SpectraNet, the hybrid RF network and proposed SpectraNet-V3 on fresh shared datasets. The parameter-matched control matches the residual CNN. Three metric-learning variants use their corresponding no-contrastive models as controls. Use the [pinned primary Kaggle notebook](notebooks/SpectraLab_V3_Kaggle_Primary.ipynb) and the [primary protocol](docs/V3_PRIMARY_GPU_PROTOCOL.md).
+
+## V7 robustness research handoff
+
+The [V7 report](docs/v7-research-report.md) documents the verified V6 replay, clean and held-out channel diagnosis, independent screening, and RadioML simulation results. Balanced training reduced clean false alarms, while weak near-family separation and held-out channel performance failed the research gates. The V7 confirmation set is sealed. All research checkpoints remain experimental and the application keeps its existing default.
+
+| Matched comparison | V6 signal features | V7 balanced signal features |
+| --- | ---: | ---: |
+| Clean synthetic FPR, screen seeds 281 / 283 | 98.96% / 95.31% | 13.54% / 14.06% |
+| Held-out channel B FPR, same seeds | 60.59% / 59.90% | 37.33% / 38.98% |
+| RadioML 64QAM recall, same archive blocks | 4.43% | 12.24% |
+| RadioML raw AUROC, same archive blocks | .604 | .685 |
+
+On those RadioML blocks, separately calibrated SpectraNet-V3 achieved 17.71% 64QAM recall and .752 AUROC. Physical recording independence has yet to be established. Reproduction commands, calibration support, score provenance and the [OTA capture dependency](docs/v6-ota-capture-protocol.md) are in the report. The [progress record](docs/SPECTRALAB_V7_PROGRESS.md) identifies the frozen candidate and evidence locations.

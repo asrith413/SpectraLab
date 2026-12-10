@@ -2,11 +2,13 @@
 
 | Field | Status |
 | --- | --- |
-| Branch | `spectralab-v7-research` |
-| Last verified commit | `7871f15bfb57d682eb40745531c48e1d7cd21a7d` from open draft PR #5, with V7 implementation at `6e60271` |
-| Completed | Matched the V6 published tree to the prior local tree and verified all 77 evidence payload digests. Registered the V7 groups, methods and gates in `1d19697`. Replayed two V6 confirmation prediction sets and traced matched development source seed 202612233. The audit selected the amplitude ablation. Completed two selection seeds and froze the first-seed balanced full-feature fit with its nominal global cutoff rule. It is a diagnostic winner and failed selection gates. |
-| Next commands | `python -m scripts.evaluate_v7_robustness screen configs/v7-robustness.json artifacts/v3-primary-cuda artifacts/v6 artifacts/v7` and the locked RadioML run via `scripts.evaluate_v7_external` |
-| Artifacts | `artifacts/v6/`, `../SpectraLab_V6_Evidence.zip`, `artifacts/v7/` |
-| Blockers | Recording-independent OTA evaluation requires a capture/session map or authorized facility access. CPU and RadioML archive are present. |
+| Branch | `spectralab-v7-research`, based on V6 `7871f15bfb57d682eb40745531c48e1d7cd21a7d` from draft PR #5 |
+| Last verified protocol commits | `1d19697` registered gates and splits. `5be242e` froze the diagnostic winner before both independent screens. The branch tip delivers the report. |
+| Completed | Verified all 77 V6 evidence digests, replayed representative results, completed two CPU intervention families, two independent synthetic screens, the untouched RadioML screen, and local checks. The blocked confirmation freeze was verified without generating reserved evaluation examples. |
+| Gate | The balanced fit failed selection, both independent stress screens, and RadioML near-family recall and AUROC. No contender proceeds to confirmation. |
+| Next command | To audit the evidence, extract it and run `sha256sum -c SHA256SUMS` in the evidence directory. For reruns use the [report commands](v7-research-report.md#replay-resources-and-checks) and a fresh output directory. |
+| Artifacts | `artifacts/v7/`, `SpectraLab_V7_Evidence.zip`, `configs/v7-selection-freeze.json`, and `docs/benchmarks/v7/operating-points.csv`. |
+| Checks | Python 59/59, API contract, typecheck, and build passed locally. Browser workflows run in GitHub Actions on the draft branch. |
+| Blockers | A recording-to-window, session and shared-source map or an authorized capture facility is required for OTA validation. V7 confirmation stays sealed because the candidate failed its gates. |
 
 All checkpoints remain experimental. The application default is preserved.
