@@ -1,0 +1,12 @@
+{
+  "training_seed": 229,
+  "development_seed": 202612141,
+  "confirmation_seed": 202612167,
+  "variants": [[128, 14], [256, 14], [128, 28]],
+  "minimum_proxy_recall_gain": 0.03,
+  "minimum_confirmation_recall_gain": 0.05,
+  "minimum_confirmation_64qam_gain": 0.03,
+  "maximum_known_fpr": 0.12,
+  "maximum_known_macro_f1_loss": 0.02,
+  "maximum_latency_ratio": 1.5
+}

@@ -1,0 +1,89 @@
+{
+  "training": {
+    "seed": 173,
+    "epochs": 14,
+    "batch_size": 128,
+    "schedule": "cosine",
+    "snr_weight": 0,
+    "reconstruction_weight": 0
+  },
+  "variants": {
+    "hybrid-contrast": {
+      "architecture": "spectranet",
+      "feature_mode": "hybrid",
+      "contrastive_weight": 0.1
+    },
+    "spectranet-v3": {
+      "architecture": "spectranet_v3",
+      "feature_mode": "hybrid"
+    },
+    "spectranet": {
+      "architecture": "spectranet"
+    }
+  },
+  "datasets": [
+    {
+      "id": "primary-a",
+      "dataset_seed": 202612111,
+      "training_sources": 96,
+      "length": 128,
+      "development_channels": [
+        "awgn",
+        "rayleigh",
+        "rician"
+      ],
+      "test_channels": [
+        "awgn",
+        "rayleigh",
+        "rician"
+      ],
+      "variants": [
+        "hybrid-contrast",
+        "spectranet-v3",
+        "spectranet"
+      ]
+    },
+    {
+      "id": "primary-b",
+      "dataset_seed": 202612112,
+      "training_sources": 96,
+      "length": 128,
+      "development_channels": [
+        "awgn",
+        "rayleigh",
+        "rician"
+      ],
+      "test_channels": [
+        "awgn",
+        "rayleigh",
+        "rician"
+      ],
+      "variants": [
+        "hybrid-contrast",
+        "spectranet-v3",
+        "spectranet"
+      ]
+    },
+    {
+      "id": "primary-c",
+      "dataset_seed": 202612113,
+      "training_sources": 96,
+      "length": 128,
+      "development_channels": [
+        "awgn",
+        "rayleigh",
+        "rician"
+      ],
+      "test_channels": [
+        "awgn",
+        "rayleigh",
+        "rician"
+      ],
+      "variants": [
+        "hybrid-contrast",
+        "spectranet-v3",
+        "spectranet"
+      ]
+    }
+  ]
+}
