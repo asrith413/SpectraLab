@@ -4,20 +4,31 @@ import argparse
 import json
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Literal
+from zipfile import ZipFile
 
 import numpy as np
 import torch
 from pydantic import BaseModel, Field
-from torch import nn
+from sklearn.metrics import classification_report, confusion_matrix
 
-from .core import metrics, normalize, rejection_metrics, sha, threshold, write_json
+from .core import (grouped_intervals, metrics, normalize, reconstruction_quality,
+                   rejection_metrics, sha, threshold, write_json)
+from .hybrid import HybridSpectraNet
 from .open_set import energy, feature_scores, fit_feature_scores
-from .spectranet import SpectraNet, phase_rotate, supervised_contrastive
+from .research_data import RESEARCH_FILES
+from .spectranet import SpectraNet
+from .research_fit import checked_outputs, fit
 from .study import SCIENCE_FILES, Protocol, digest
 
 
 class ResearchProfile(BaseModel):
+    contrastive_temperature: float = Field(.1, ge=.02, le=2)
+    export_embeddings: bool = False
+    feature_mode: Literal["raw", "physical", "frequency", "hybrid"] = "raw"
+    temporal_decoder: bool = False
+    covariance_shrinkage: float = Field(.1, gt=0, le=1)
     seed: int = Field(107, ge=0, le=2**31-1)
     epochs: int = Field(8, ge=1, le=200)
     batch_size: int = Field(96, ge=2, le=512)
@@ -41,22 +52,31 @@ def read_phase(root, stem, checksums):
     names = (stem+".npz", stem+".json")
     if digest(root, names) != {name: checksums[name] for name in names}:
         raise ValueError(f"{stem} files differ from the manifest.")
+    with ZipFile(root/names[0]) as archive:
+        names_in_archive = archive.namelist()
+        if (len(set(names_in_archive)) != len(names_in_archive)
+                or set(names_in_archive)-{"iq.npy", "reference_iq.npy"}
+                or sum(item.file_size for item in archive.infolist()) > 128*1024*1024):
+            raise ValueError("Dataset archive exceeds the numeric I/Q contract.")
     with np.load(root/names[0], allow_pickle=False) as data:
         iq = data["iq"]
         clean = data.get("reference_iq")
     rows = json.loads((root/names[1]).read_text())
-    if iq.ndim != 3 or iq.shape[1] != 2 or iq.shape[2] not in (128, 256) or len(iq) != len(rows):
-        raise ValueError("Input must have shape [windows, 2, 128 or 256] with one metadata row per window.")
+    if iq.ndim != 3 or iq.shape[1] != 2 or iq.shape[2] not in (128, 256, 512, 1024) or not 0 < len(iq) == len(rows) <= 20000:
+        raise ValueError("Use 1 to 20,000 I/Q windows of length 128, 256, 512 or 1024 with matching metadata.")
     if clean is not None and (clean.shape != iq.shape or not np.isfinite(clean).all()):
         raise ValueError("Aligned reference I/Q must be finite and match the input shape.")
     if any(not row.get("group") or not row.get("id") for row in rows):
         raise ValueError("Each window requires a documented source group and unique identifier.")
     if len({row["id"] for row in rows}) != len(rows):
         raise ValueError("The phase contains duplicate window identifiers.")
+    for row in rows:
+        value = row.get("snr")
+        row["snr"] = value if isinstance(value, (int, float)) and not isinstance(value, bool) and np.isfinite(value) else None
     return (*normalize(iq, clean), rows)
 
 
-def get_data(root, holdout):
+def get_data(root, holdout, profile_sha=None):
     if (root/"freeze.json").is_file():
         spec = json.loads((root/"freeze.json").read_text())
         protocol_file = root/"protocol.json"
@@ -69,9 +89,15 @@ def get_data(root, holdout):
     spec = json.loads((root/"dataset-manifest.json").read_text())
     evidence = {key: spec[key] for key in ("source", "license", "grouping")}
     known = spec["known"]
+    unknown = holdout.split("+")
     if (holdout != spec["holdout"] or len(known) < 2 or len(known) != len(set(known))
-            or holdout in known or not all(isinstance(v, str) and v.strip() for v in evidence.values())):
+            or len(set(unknown)) != len(unknown) or set(unknown).intersection(known) or not all(isinstance(v, str) and v.strip() for v in evidence.values())):
         raise ValueError("Provide the declared external holdout, distinct known labels and documented provenance.")
+    if "plan_sha256" in spec:
+        if (spec["code"] != digest(Path("."), RESEARCH_FILES)
+                or profile_sha not in spec["profiles"].values()):
+            raise ValueError("The V3 training profile or scientific source differs from the predeclared study.")
+        evidence.update(plan_sha256=spec["plan_sha256"], dataset=spec["spec"], frozen_revision=spec["revision"])
     return known, "test", spec["files"], evidence
 
 
@@ -91,79 +117,10 @@ def indices_by_partition(rows, known):
     return indices
 
 
-def fit(model, dataset, indices, cfg, device):
-    optimizer = {"adam": torch.optim.Adam, "adamw": torch.optim.AdamW, "sgd": torch.optim.SGD}[cfg.optimizer](
-        model.parameters(), lr=cfg.learning_rate, weight_decay=cfg.weight_decay
-    )
-    schedule = None
-    if cfg.schedule == "cosine":
-        schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, cfg.epochs)
-    elif cfg.schedule == "plateau":
-        schedule = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer)
-    mixed = cfg.mixed_precision and device.type == "cuda"
-    scaler = torch.amp.GradScaler("cuda", enabled=mixed)
-
-    def loss(batch, training):
-        iq, labels, snr, clean = (value.to(device) for value in batch)
-        result = model(iq, reconstruct=bool(cfg.reconstruction_weight))
-        ce = nn.functional.cross_entropy(result["logits"], labels)
-        snr_loss = nn.functional.mse_loss(result["snr"], snr)
-        denoise = nn.functional.mse_loss(result["reconstruction"], clean) if cfg.reconstruction_weight else ce.new_zeros(())
-        contrast = ce.new_zeros(())
-        if training and cfg.contrastive_weight:
-            augmented = model(phase_rotate(iq))["embedding"]
-            contrast = supervised_contrastive(torch.cat((result["embedding"], augmented)), labels.repeat(2))
-        terms = {"classification": ce, "snr": snr_loss, "denoising": denoise, "contrastive": contrast}
-        total = ce + cfg.snr_weight*snr_loss + cfg.reconstruction_weight*denoise + cfg.contrastive_weight*contrast
-        return total, terms
-
-    history, best, snapshot, stale = [], float("inf"), None, 0
-    train = torch.utils.data.Subset(dataset, indices["train"])
-    validation = torch.utils.data.Subset(dataset, indices["validation"])
-    for epoch in range(1, cfg.epochs+1):
-        dataloader = torch.utils.data.DataLoader(train, batch_size=cfg.batch_size, shuffle=True,
-                                                 generator=torch.Generator().manual_seed(cfg.seed + epoch))
-        model.train()
-        sums = {name: 0.0 for name in ("classification", "snr", "denoising", "contrastive")}
-        for batch in dataloader:
-            optimizer.zero_grad(set_to_none=True)
-            with torch.autocast(device.type, enabled=mixed):
-                total, terms = loss(batch, True)
-            scaler.scale(total).backward()
-            if cfg.gradient_clip:
-                scaler.unscale_(optimizer)
-                nn.utils.clip_grad_norm_(model.parameters(), cfg.gradient_clip)
-            scaler.step(optimizer)
-            scaler.update()
-            for name, value in terms.items():
-                sums[name] += float(value.detach()) * len(batch[0])
-        model.eval()
-        with torch.inference_mode():
-            validation_loss = sum(float(loss(batch, False)[0]) * len(batch[0]) for batch in
-                                  torch.utils.data.DataLoader(validation, batch_size=cfg.batch_size)) / len(validation)
-        if not np.isfinite(validation_loss):
-            raise ValueError("Validation loss is non-finite.")
-        history.append({"epoch": epoch, "learning_rate": optimizer.param_groups[0]["lr"],
-                        "validation_loss": validation_loss, **{name: value/len(train) for name, value in sums.items()}})
-        if validation_loss < best:
-            best, stale = validation_loss, 0
-            snapshot = {name: value.detach().cpu().clone() for name, value in model.state_dict().items()}
-        else:
-            stale += 1
-        if isinstance(schedule, torch.optim.lr_scheduler.ReduceLROnPlateau):
-            schedule.step(validation_loss)
-        elif schedule is not None:
-            schedule.step()
-        if cfg.patience and stale >= cfg.patience:
-            break
-    model.load_state_dict(snapshot)
-    return history
-
-
-def run(root, output, holdout, cfg):
+def run(root, output, holdout, cfg, *, resume=False, profile_sha=None):
     if output.exists():
         raise ValueError("Choose a fresh research output directory.")
-    known, test_stem, checksums, provenance = get_data(root, holdout)
+    known, test_stem, checksums, provenance = get_data(root, holdout, profile_sha)
     if cfg.device == "cuda" and not torch.cuda.is_available():
         raise ValueError("CUDA was explicitly requested and is unavailable.")
     device = torch.device("cuda" if cfg.device != "cpu" and torch.cuda.is_available() else "cpu")
@@ -180,55 +137,128 @@ def run(root, output, holdout, cfg):
         raise ValueError("SNR regression requires finite development SNR labels.")
     x = torch.from_numpy(inputs)
     y = torch.tensor([known.index(row["label"]) for row in rows])
-    snr = torch.tensor([row["snr"]/20 if row.get("snr") is not None else 0 for row in rows], dtype=torch.float32)
+    snr = torch.tensor([row["snr"]/20 for row in rows], dtype=torch.float32) if cfg.snr_weight else torch.zeros(len(rows))
     reference = torch.from_numpy(clean) if clean is not None else x
-    model = SpectraNet(len(known), cfg.latent).to(device)
-    history = fit(model, torch.utils.data.TensorDataset(x, y, snr, reference), indices, cfg, device)
+    if cfg.feature_mode == "raw" and not cfg.temporal_decoder:
+        model = SpectraNet(len(known), cfg.latent)
+    else:
+        model = HybridSpectraNet(len(known), cfg.latent, cfg.feature_mode, cfg.temporal_decoder)
+        model.fit_scaler(x[indices["train"]])
+    model.to(device)
+    implementation = digest(Path("."), RESEARCH_FILES)
+    identity = {"checksums": checksums, "profile_sha256": profile_sha, "implementation": implementation, "device": str(device),
+                "profile": cfg.model_dump(), "holdout": holdout, "torch": str(torch.__version__)}
+    if device.type == "cuda":
+        identity["gpu_name"] = torch.cuda.get_device_name(device)
+        identity["cuda"] = str(torch.version.cuda)
+    recovery = output.with_name(output.name+".resume.pt")
+    if recovery.exists() and not resume:
+        raise ValueError("Recovery checkpoint exists. Pass --resume or choose a different output directory.")
+    history = fit(model, torch.utils.data.TensorDataset(x, y, snr, reference), indices, cfg, device,
+                  recovery=recovery, identity=identity, resume=resume)
 
-    def predict(windows):
+    def predict(windows, reconstruct=False):
         with torch.inference_mode():
-            chunks = [model(batch.to(device)) for batch in windows.split(cfg.batch_size)]
+            chunks = [checked_outputs(model(batch.to(device), reconstruct=reconstruct)) for batch in windows.split(cfg.batch_size)]
             return {key: torch.cat([part[key].cpu() for part in chunks]) for key in chunks[0]}
 
     def scores(result, state):
         logits = result["logits"]
-        return {"softmax": (1-logits.softmax(1).amax(1)).numpy(),
+        embeddings = result["embedding"]
+        vectors = torch.nn.functional.normalize(embeddings, dim=1)
+        centroids = torch.nn.functional.normalize(embeddings.new_tensor(state["centroids"]), dim=1)
+        return {"cosine": (1-(vectors @ centroids.T).amax(dim=1)).clamp(0,2).numpy(),
+                "softmax": (1-logits.softmax(1).amax(1)).numpy(),
                 "energy": energy(logits, cfg.energy_temperature).numpy(),
                 **{name: values.numpy() for name, values in feature_scores(result["embedding"], state).items()}}
 
     model.eval()
     train = indices["train"]
-    state = fit_feature_scores(predict(x[train])["embedding"], y[train], len(known), .1)
+    state = fit_feature_scores(predict(x[train])["embedding"], y[train], len(known), cfg.covariance_shrinkage)
     cuts = {name: threshold(values, cfg.nominal_fpr)
             for name, values in scores(predict(x[indices["calibration"]]), state).items()}
-    test, _, evaluated = read_phase(root, test_stem, checksums)
+    test, target, evaluated = read_phase(root, test_stem, checksums)
     if ({r["group"] for r in evaluated} & {r["group"] for r in rows}
             or {r["id"] for r in evaluated} & {r["id"] for r in rows}
             or any(r["split"] != "test" for r in evaluated)
-            or {r["label"] for r in evaluated} != {*known, holdout}):
+            or {r["label"] for r in evaluated} != {*known, *holdout.split("+")}):
         raise ValueError("Test phase has unexpected labels, partitions or overlapping sources.")
     labels = np.array([row["label"] for row in evaluated])
-    unknown = labels == holdout
-    result = predict(torch.from_numpy(test))
+    unknown = np.isin(labels, holdout.split("+"))
+    result = predict(torch.from_numpy(test), reconstruct=bool(cfg.reconstruction_weight and target is not None))
     predicted = np.asarray(known)[result["logits"].argmax(1).numpy()]
     metrics_by_score = {}
-    for name, values in scores(result, state).items():
+    sample_scores = scores(result, state)
+    for name, values in sample_scores.items():
         row = metrics(values, values > cuts[name], unknown, labels, predicted)
         row.update(rejection_metrics(values, unknown, ~unknown & (predicted == labels)))
         metrics_by_score[name] = row
-    output.mkdir(parents=True, exist_ok=False)
-    torch.save(model.cpu().state_dict(), output/"spectranet.pt")
-    write_json(output/"history.json", history)
-    write_json(output/"calibration.json", {"cuts": cuts, "embedding_fit": state})
-    write_json(output/"metrics.json", metrics_by_score)
-    write_json(output/"manifest.json", {
-        "provenance": provenance, "input_files": checksums, "profile": cfg.model_dump(),
-        "known": known, "holdout": holdout, "device": str(device), "torch": str(torch.__version__),
-        "parameters": sum(p.numel() for p in model.parameters()), "input_length": int(test.shape[-1]),
-        "implementation": digest(Path("."), (*SCIENCE_FILES, "packages/rf_core/offline_research.py",
-                                               "packages/rf_core/spectranet.py")),
-        "files": digest(output, [path.name for path in output.iterdir()]),
-    })
+    def scoped(mask):
+        return {name: metrics(values[mask], values[mask] > cuts[name], unknown[mask], labels[mask], predicted[mask])
+                for name, values in sample_scores.items()}
+
+    for name, values in sample_scores.items():
+        metrics_by_score[name]["ci95"] = grouped_intervals(
+            evaluated, values > cuts[name], np.ones(len(labels), dtype=bool), unknown, cfg.seed)
+    snrs = np.array([row.get("snr") for row in evaluated], dtype=object)
+    channels = np.array([row.get("channel") for row in evaluated], dtype=object)
+    scopes = {"snr": {str(snr): scoped(snrs == snr) for snr in sorted(set(snrs)-{None})},
+              "channel": {name: scoped(channels == name) for name in sorted(set(channels)-{None})},
+              "holdout": {label: scoped((labels == label) | ~unknown) for label in holdout.split("+")}}
+    confidence = result["logits"][~unknown].softmax(1).amax(1).numpy()
+    correct = predicted[~unknown] == labels[~unknown]
+    reliability = []
+    for lo, hi in zip(np.linspace(0, 1, 11)[:-1], np.linspace(0, 1, 11)[1:]):
+        in_bin = (confidence >= lo) & ((confidence < hi) if hi < 1 else (confidence <= hi))
+        if in_bin.any():
+            reliability.append({"low": float(lo), "high": float(hi), "count": int(in_bin.sum()),
+                                "confidence": float(confidence[in_bin].mean()), "accuracy": float(correct[in_bin].mean())})
+    diagnostics = {
+        "known_classification": classification_report(labels[~unknown], predicted[~unknown], labels=known,
+                                                       output_dict=True, zero_division=0),
+        "known_confusion_matrix": confusion_matrix(labels[~unknown], predicted[~unknown], labels=known).tolist(),
+        "scopes": scopes, "known_reliability": reliability,
+        "known_ece": sum(row["count"]*abs(row["confidence"]-row["accuracy"]) for row in reliability)/len(correct),
+    }
+    if "reconstruction" in result:
+        diagnostics["reconstruction"] = reconstruction_quality(test, target, result["reconstruction"].numpy())
+    numeric_snr = [i for i, row in enumerate(evaluated) if row.get("snr") is not None and np.isfinite(row["snr"])]
+    if cfg.snr_weight and numeric_snr:
+        error = result["snr"][numeric_snr].numpy()*20 - np.array([evaluated[i]["snr"] for i in numeric_snr])
+        diagnostics["snr"] = {"mae_db": float(np.abs(error).mean()), "rmse_db": float(np.sqrt((error**2).mean()))}
+    destination = output
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=destination.parent, prefix="."+destination.name+"-") as staging:
+        output = Path(staging)/"bundle"
+        output.mkdir()
+        torch.save(model.cpu().state_dict(), output/"spectranet.pt")
+        write_json(output/"history.json", history)
+        write_json(output/"calibration.json", {"cuts": cuts, "embedding_fit": state})
+        write_json(output/"metrics.json", metrics_by_score)
+        write_json(output/"diagnostics.json", diagnostics)
+        with (output/"predictions.jsonl").open("w", encoding="utf-8") as stream:
+            for index, meta in enumerate(evaluated):
+                entry = {"id": meta["id"], "group": meta["group"], "label": meta["label"],
+                         "snr": meta.get("snr"), "channel": meta.get("channel"),
+                         "predicted": str(predicted[index]), "logits": result["logits"][index].tolist(),
+                         "predicted_snr": float(result["snr"][index]*20) if cfg.snr_weight else None,
+                         "scores": {name: float(values[index]) for name, values in sample_scores.items()},
+                         "rejected": {name: bool(values[index] > cuts[name]) for name, values in sample_scores.items()}}
+                if cfg.export_embeddings:
+                    entry["embedding"] = result["embedding"][index].tolist()
+                stream.write(json.dumps(entry, allow_nan=False, separators=(",", ":"))+"\n")
+        write_json(output/"manifest.json", {
+            "provenance": provenance, "input_files": checksums, "profile": cfg.model_dump(),
+            "known": known, "holdout": holdout, "device": str(device), "torch": str(torch.__version__),
+            "profile_sha256": profile_sha,
+            "parameters": sum(p.numel() for p in model.parameters()), "input_length": int(test.shape[-1]),
+            "implementation": implementation, "runtime": {k: identity[k] for k in ("gpu_name", "cuda") if k in identity},
+            "actual_mixed_precision": cfg.mixed_precision and device.type == "cuda",
+            "epochs_completed": len(history), "optimization_steps": history[-1]["steps"],
+            "training_seconds": sum(row["epoch_seconds"] for row in history),
+            "files": digest(output, [path.name for path in output.iterdir()]),
+        })
+        output.rename(destination)
 
 
 def main():
@@ -237,8 +267,10 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--holdout", required=True)
     parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--resume", action="store_true", help="Resume at the last complete epoch.")
     args = parser.parse_args()
-    run(args.data, args.output, args.holdout, ResearchProfile.model_validate_json(args.config.read_text()))
+    run(args.data, args.output, args.holdout, ResearchProfile.model_validate_json(args.config.read_text()),
+        resume=args.resume, profile_sha=sha(args.config))
 
 
 if __name__ == "__main__":

@@ -28,19 +28,27 @@ class SpectraNet(nn.Module):
         self.decoder = nn.Sequential(nn.Linear(latent, 32 * 16), nn.ReLU(), nn.Unflatten(1, (32, 16)),
                                      nn.Conv1d(32, 16, 5, padding=2), nn.ReLU(), nn.Conv1d(16, 2, 3, padding=1))
 
-    def forward(self, iq, reconstruct=False):
+    def encode(self, iq):
         features = self.encoder(torch.cat([stem(iq) for stem in self.stems], dim=1))
         features = features * self.channel(features)
         features = features * self.temporal(torch.cat((features.mean(1, keepdim=True),
                                                        features.amax(1, keepdim=True)), dim=1))
-        embedding = self.projection(torch.cat((features.mean(-1), features.std(-1, correction=0)), dim=1))
+        return features
+
+    def pool(self, features):
+        return self.projection(torch.cat((features.mean(-1), features.std(-1, correction=0)), dim=1))
+
+    def heads(self, embedding, length, reconstruct):
         result = {"embedding": embedding, "logits": self.classifier(embedding),
                   "snr": self.snr(embedding).squeeze(1)}
         if reconstruct:
             result["reconstruction"] = nn.functional.interpolate(
-                self.decoder(embedding), size=iq.shape[-1], mode="linear", align_corners=False
+                self.decoder(embedding), size=length, mode="linear", align_corners=False
             )
         return result
+
+    def forward(self, iq, reconstruct=False):
+        return self.heads(self.pool(self.encode(iq)), iq.shape[-1], reconstruct)
 
 
 def phase_rotate(iq):
