@@ -13,13 +13,14 @@ import torch
 from pydantic import BaseModel, Field
 from sklearn.metrics import classification_report, confusion_matrix
 
+from . import noise_cutoff
 from .core import (grouped_intervals, metrics, normalize, reconstruction_quality,
                    rejection_metrics, sha, threshold, write_json)
 from .hybrid import HybridSpectraNet
 from .open_set import energy, feature_scores, fit_feature_scores
-from .research_data import RESEARCH_FILES
+from .research_data import EXPOSURE_LABELS, RESEARCH_FILES, online_windows
 from .research_models import build_research_model
-from .research_fit import checked_outputs, fit
+from .research_fit import OUTLIER, checked_outputs, fit
 from .study import SCIENCE_FILES, Protocol, digest
 
 
@@ -27,11 +28,14 @@ class ResearchProfile(BaseModel):
     contrastive_temperature: float = Field(.1, ge=.02, le=2)
     export_embeddings: bool = False
     architecture: Literal["original_cnn", "matched_cnn", "residual_cnn", "spectranet", "spectranet_v3"] = "spectranet"
-    feature_mode: Literal["raw", "physical", "frequency", "hybrid"] = "raw"
+    feature_mode: Literal["raw", "physical", "frequency", "hybrid", "symbol", "hybrid_symbol"] = "raw"
     temporal_decoder: bool = False
     covariance_shrinkage: float = Field(.1, gt=0, le=1)
     seed: int = Field(107, ge=0, le=2**31-1)
     epochs: int = Field(8, ge=1, le=200)
+    online_sources: int = Field(0, ge=0, le=5000)
+    exposure_labels: tuple[Literal[EXPOSURE_LABELS], ...] = ()
+    exposure_weight: float = Field(.5, gt=0, le=10)
     batch_size: int = Field(96, ge=2, le=512)
     learning_rate: float = Field(.001, gt=0, le=.1)
     weight_decay: float = Field(.01, ge=0, le=.5)
@@ -45,6 +49,7 @@ class ResearchProfile(BaseModel):
     contrastive_weight: float = Field(0, ge=0, le=10)
     energy_temperature: float = Field(1, ge=.05, le=20)
     nominal_fpr: float = Field(.1, gt=0, lt=.5)
+    noise_cutoffs: bool = False
     device: Literal["cpu", "cuda", "auto"] = "cpu"
     mixed_precision: bool = False
 
@@ -118,6 +123,17 @@ def indices_by_partition(rows, known):
     return indices
 
 
+def open_set_scores(result, state, temperature):
+    logits = result["logits"]
+    embeddings = result["embedding"]
+    vectors = torch.nn.functional.normalize(embeddings, dim=1)
+    centroids = torch.nn.functional.normalize(embeddings.new_tensor(state["centroids"]), dim=1)
+    return {"cosine": (1-(vectors @ centroids.T).amax(dim=1)).clamp(0,2).numpy(),
+            "softmax": (1-logits.softmax(1).amax(1)).numpy(),
+            "energy": energy(logits, temperature).numpy(),
+            **{name: values.numpy() for name, values in feature_scores(result["embedding"], state).items()}}
+
+
 def run(root, output, holdout, cfg, *, resume=False, profile_sha=None):
     if output.exists():
         raise ValueError("Choose a fresh research output directory.")
@@ -136,6 +152,18 @@ def run(root, output, holdout, cfg, *, resume=False, profile_sha=None):
         raise ValueError("Reconstruction training requires aligned reference I/Q.")
     if cfg.snr_weight and any(row.get("snr") is None or not np.isfinite(row["snr"]) for row in rows):
         raise ValueError("SNR regression requires finite development SNR labels.")
+    if cfg.online_sources and "dataset" not in provenance:
+        raise ValueError("Online training sources require a dataset made by the V3 synthetic generator.")
+    if cfg.noise_cutoffs and "dataset" not in provenance:
+        raise ValueError("Noise-level cutoffs require the V3 synthetic generator's known signal bandwidth.")
+    if cfg.feature_mode in ("symbol", "hybrid_symbol") and "dataset" not in provenance:
+        raise ValueError("Symbol features require the V3 synthetic generator's known pulse shape and symbol rate.")
+    if cfg.exposure_labels:
+        if not cfg.online_sources:
+            raise ValueError("Outlier exposure requires online training sources.")
+        if (len(set(cfg.exposure_labels)) != len(cfg.exposure_labels)
+                or set(cfg.exposure_labels) & {*known, *holdout.split("+")}):
+            raise ValueError("Exposure labels must be distinct and differ from every known and held-out label.")
     x = torch.from_numpy(inputs)
     y = torch.tensor([known.index(row["label"]) for row in rows])
     snr = torch.tensor([row["snr"]/20 for row in rows], dtype=torch.float32) if cfg.snr_weight else torch.zeros(len(rows))
@@ -156,29 +184,39 @@ def run(root, output, holdout, cfg, *, resume=False, profile_sha=None):
     recovery = output.with_name(output.name+".resume.pt")
     if recovery.exists() and not resume:
         raise ValueError("Recovery checkpoint exists. Pass --resume or choose a different output directory.")
+
+    def epoch_data(epoch):
+        observed, references, metadata = online_windows(provenance["dataset"], cfg.seed, epoch, cfg.online_sources,
+                                                        (*known, *cfg.exposure_labels))
+        windows, targets = normalize(observed, references)
+        return torch.utils.data.TensorDataset(
+            torch.from_numpy(windows), torch.tensor([known.index(row["label"]) if row["label"] in known else OUTLIER
+                                                      for row in metadata]),
+            torch.tensor([row["snr"]/20 for row in metadata], dtype=torch.float32), torch.from_numpy(targets))
+
     history = fit(model, torch.utils.data.TensorDataset(x, y, snr, reference), indices, cfg, device,
-                  recovery=recovery, identity=identity, resume=resume)
+                  recovery=recovery, identity=identity, resume=resume,
+                  epoch_data=epoch_data if cfg.online_sources else None)
 
     def predict(windows, reconstruct=False):
         with torch.inference_mode():
             chunks = [checked_outputs(model(batch.to(device), reconstruct=reconstruct)) for batch in windows.split(cfg.batch_size)]
             return {key: torch.cat([part[key].cpu() for part in chunks]) for key in chunks[0]}
 
-    def scores(result, state):
-        logits = result["logits"]
-        embeddings = result["embedding"]
-        vectors = torch.nn.functional.normalize(embeddings, dim=1)
-        centroids = torch.nn.functional.normalize(embeddings.new_tensor(state["centroids"]), dim=1)
-        return {"cosine": (1-(vectors @ centroids.T).amax(dim=1)).clamp(0,2).numpy(),
-                "softmax": (1-logits.softmax(1).amax(1)).numpy(),
-                "energy": energy(logits, cfg.energy_temperature).numpy(),
-                **{name: values.numpy() for name, values in feature_scores(result["embedding"], state).items()}}
-
     model.eval()
     train = indices["train"]
     state = fit_feature_scores(predict(x[train])["embedding"], y[train], len(known), cfg.covariance_shrinkage)
-    cuts = {name: threshold(values, cfg.nominal_fpr)
-            for name, values in scores(predict(x[indices["calibration"]]), state).items()}
+    calibration = indices["calibration"]
+    calibration_scores = open_set_scores(predict(x[calibration]), state, cfg.energy_temperature)
+    cuts = {name: threshold(values, cfg.nominal_fpr) for name, values in calibration_scores.items()}
+    policies = None
+    if cfg.noise_cutoffs:
+        calibration_rows = [rows[i] for i in calibration]
+        levels = [row["snr"] for row in calibration_rows]
+        snr_range = min(levels), max(levels)
+        policies = noise_cutoff.fit_policies(calibration_scores,
+                                             noise_cutoff.estimate_snr(inputs[calibration], *snr_range),
+                                             calibration_rows, cfg.nominal_fpr)
     test, target, evaluated = read_phase(root, test_stem, checksums)
     if ({r["group"] for r in evaluated} & {r["group"] for r in rows}
             or {r["id"] for r in evaluated} & {r["id"] for r in rows}
@@ -190,7 +228,11 @@ def run(root, output, holdout, cfg, *, resume=False, profile_sha=None):
     result = predict(torch.from_numpy(test), reconstruct=bool(cfg.reconstruction_weight and target is not None))
     predicted = np.asarray(known)[result["logits"].argmax(1).numpy()]
     metrics_by_score = {}
-    sample_scores = scores(result, state)
+    sample_scores = open_set_scores(result, state, cfg.energy_temperature)
+    if policies:
+        estimates = noise_cutoff.estimate_snr(test, *snr_range)
+        noise_report, noise_rejected = noise_cutoff.evaluate(policies, sample_scores, estimates, evaluated,
+                                                             unknown, labels, predicted)
     for name, values in sample_scores.items():
         row = metrics(values, values > cuts[name], unknown, labels, predicted)
         row.update(rejection_metrics(values, unknown, ~unknown & (predicted == labels)))
@@ -237,6 +279,8 @@ def run(root, output, holdout, cfg, *, resume=False, profile_sha=None):
         write_json(output/"history.json", history)
         write_json(output/"calibration.json", {"cuts": cuts, "embedding_fit": state})
         write_json(output/"metrics.json", metrics_by_score)
+        if policies:
+            write_json(output/"noise-cutoffs.json", {"policies": policies, **noise_report})
         write_json(output/"diagnostics.json", diagnostics)
         with (output/"predictions.jsonl").open("w", encoding="utf-8") as stream:
             for index, meta in enumerate(evaluated):
@@ -246,6 +290,9 @@ def run(root, output, holdout, cfg, *, resume=False, profile_sha=None):
                          "predicted_snr": float(result["snr"][index]*20) if cfg.snr_weight else None,
                          "scores": {name: float(values[index]) for name, values in sample_scores.items()},
                          "rejected": {name: bool(values[index] > cuts[name]) for name, values in sample_scores.items()}}
+                if policies:
+                    entry["estimated_snr"] = float(estimates[index])
+                    entry["rejected_per_level"] = {name: bool(values[index]) for name, values in noise_rejected.items()}
                 if cfg.export_embeddings:
                     entry["embedding"] = result["embedding"][index].tolist()
                 stream.write(json.dumps(entry, allow_nan=False, separators=(",", ":"))+"\n")

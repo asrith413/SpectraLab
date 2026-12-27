@@ -11,6 +11,8 @@ from torch import nn
 
 from .spectranet import phase_rotate, supervised_contrastive
 
+OUTLIER = -1  # Label of training-only exposure windows.
+
 
 def checked_outputs(result):
     if not all(bool(torch.isfinite(value).all()) for value in result.values()):
@@ -21,6 +23,19 @@ def checked_outputs(result):
 def objective(model, batch, cfg, training):
     iq, labels, snr, clean = batch
     result = checked_outputs(model(iq, reconstruct=bool(cfg.reconstruction_weight)))
+    decisions = result["logits"].argmax(1)
+    exposure = result["logits"].new_zeros(())
+    outlier = labels == OUTLIER
+    if bool(outlier.any()):
+        # Cross-entropy to the uniform distribution. Every other term sees known windows only.
+        exposure = -result["logits"][outlier].log_softmax(1).mean()
+        known = ~outlier
+        if not bool(known.any()):  # A short final batch can hold outliers only.
+            empty = exposure.new_zeros(())
+            return cfg.exposure_weight*exposure, {"classification": empty, "snr": empty, "denoising": empty,
+                                                  "contrastive": empty, "exposure": exposure}, decisions
+        iq, labels, snr, clean = iq[known], labels[known], snr[known], clean[known]
+        result = {name: value[known] for name, value in result.items()}
     ce = nn.functional.cross_entropy(result["logits"], labels)
     snr_loss = nn.functional.mse_loss(result["snr"], snr) if cfg.snr_weight else ce.new_zeros(())
     denoise = nn.functional.mse_loss(result["reconstruction"], clean) if cfg.reconstruction_weight else ce.new_zeros(())
@@ -29,11 +44,14 @@ def objective(model, batch, cfg, training):
         augmented = checked_outputs(model(phase_rotate(iq)))["embedding"]
         contrast = supervised_contrastive(torch.cat((result["embedding"], augmented)), labels.repeat(2),
                                           cfg.contrastive_temperature)
-    terms = {"classification": ce, "snr": snr_loss, "denoising": denoise, "contrastive": contrast}
+    terms = {"classification": ce, "snr": snr_loss, "denoising": denoise, "contrastive": contrast,
+             "exposure": exposure}
     total = ce + cfg.snr_weight*snr_loss + cfg.reconstruction_weight*denoise + cfg.contrastive_weight*contrast
+    if bool(outlier.any()):
+        total = total + cfg.exposure_weight*exposure
     if not bool(torch.isfinite(total)):
         raise ValueError("Training objective is non-finite.")
-    return total, terms, result["logits"].argmax(1)
+    return total, terms, decisions
 
 
 def save_recovery(path, payload):
@@ -59,7 +77,12 @@ def summary(labels, decisions, classes):
             "macro_f1": float(f1_score(actual, predicted, labels=range(classes), average="macro", zero_division=0))}
 
 
-def fit(model, dataset, indices, cfg, device, *, recovery=None, identity=None, resume=False):
+def fit(model, dataset, indices, cfg, device, *, recovery=None, identity=None, resume=False, epoch_data=None):
+    """Train on the stored partition, or on epoch_data(epoch) when it is supplied.
+
+    Validation always uses the stored windows. epoch_data must depend only on the
+    epoch number, otherwise a resumed run would differ from an uninterrupted one.
+    """
     optimizer = {"adam": torch.optim.Adam, "adamw": torch.optim.AdamW, "sgd": torch.optim.SGD}[cfg.optimizer](
         model.parameters(), lr=cfg.learning_rate, weight_decay=cfg.weight_decay
     )
@@ -98,11 +121,14 @@ def fit(model, dataset, indices, cfg, device, *, recovery=None, identity=None, r
         started = time.perf_counter()
         if cuda:
             torch.cuda.reset_peak_memory_stats(device)
+        if epoch_data is not None:
+            train = epoch_data(epoch)
         loader = torch.utils.data.DataLoader(train, batch_size=cfg.batch_size, shuffle=True,
                                              generator=torch.Generator().manual_seed(cfg.seed + epoch))
         model.train()
-        sums = {name: 0.0 for name in ("classification", "snr", "denoising", "contrastive")}
+        sums = {name: 0.0 for name in ("classification", "snr", "denoising", "contrastive", "exposure")}
         train_labels, train_predictions, gradients = [], [], []
+        known_windows = outlier_windows = 0
         skipped_steps = 0
         for batch in loader:
             optimizer.zero_grad(set_to_none=True)
@@ -122,10 +148,14 @@ def fit(model, dataset, indices, cfg, device, *, recovery=None, identity=None, r
                 skipped_steps += 1
             scaler.step(optimizer)
             scaler.update()
-            train_labels.append(batch[1])
-            train_predictions.append(predicted.detach().cpu())
+            known = batch[1] != OUTLIER
+            known_count = int(known.sum())
+            known_windows += known_count
+            outlier_windows += len(known) - known_count
+            train_labels.append(batch[1][known])
+            train_predictions.append(predicted.detach().cpu()[known])
             for name, value in terms.items():
-                sums[name] += float(value.detach()) * len(batch[0])
+                sums[name] += float(value.detach()) * (len(known)-known_count if name == "exposure" else known_count)
 
         if not gradients:
             raise ValueError("No finite gradient updates in this training epoch.")
@@ -137,14 +167,16 @@ def fit(model, dataset, indices, cfg, device, *, recovery=None, identity=None, r
                 validation_loss += float(loss) * len(batch[0]) / len(validation)
                 val_labels.append(batch[1])
                 val_predictions.append(predicted.cpu())
-        history.append({"epoch": epoch, "steps": steps, "learning_rate": optimizer.param_groups[0]["lr"],
+        history.append({"epoch": epoch, "steps": steps, "training_windows": known_windows,
+                        "exposure_windows": outlier_windows, "learning_rate": optimizer.param_groups[0]["lr"],
                         "validation_loss": validation_loss, "gradient_norm_mean": sum(gradients)/len(gradients),
                         "amp_skipped_steps": skipped_steps,
                         "epoch_seconds": time.perf_counter()-started,
                         "peak_cuda_bytes": torch.cuda.max_memory_allocated(device) if cuda else None,
                         "train": summary(train_labels, train_predictions, classes),
                         "validation": summary(val_labels, val_predictions, classes),
-                        **{name: value/len(train) for name, value in sums.items()}})
+                        **{name: value/max(outlier_windows if name == "exposure" else known_windows, 1)
+                           for name, value in sums.items()}})
         if validation_loss < best:
             best, stale, best_state = validation_loss, 0, snapshot(model)
         else:
