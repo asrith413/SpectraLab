@@ -159,3 +159,7 @@ The [V7 report](docs/v7-research-report.md) documents the verified V6 replay, cl
 | RadioML raw AUROC, same archive blocks | .604 | .685 |
 
 On those RadioML blocks, separately calibrated SpectraNet-V3 achieved 17.71% 64QAM recall and .752 AUROC. Physical recording independence has yet to be established. Reproduction commands, calibration support, score provenance and the [OTA capture dependency](docs/v6-ota-capture-protocol.md) are in the report. The [progress record](docs/SPECTRALAB_V7_PROGRESS.md) identifies the frozen candidate and evidence locations.
+
+## V8 two-model unknown detection
+
+The [V8 report](docs/v8-research-report.md) covers fresh training data every epoch, outlier exposure, noise-level cutoffs and a two-model pair. On three new synthetic seeds the pair passed its predeclared rules. It caught 40.5% of unknown windows, against 37.7% for the stronger single model, with 10.7% false alarms. Most 64QAM is still missed, and V8 has not been tested on RadioML or recorded signals. The application keeps its existing default.
