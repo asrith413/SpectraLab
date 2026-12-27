@@ -1,0 +1,30 @@
+{
+  "training": {
+    "seed": 211,
+    "epochs": 80,
+    "patience": 15,
+    "batch_size": 128,
+    "schedule": "cosine",
+    "snr_weight": 0,
+    "reconstruction_weight": 0,
+    "online_sources": 2500
+  },
+  "variants": {
+    "original-cnn": {"architecture": "original_cnn"},
+    "residual-cnn": {"architecture": "residual_cnn"},
+    "spectranet": {"architecture": "spectranet"},
+    "spectranet-v3": {"architecture": "spectranet_v3", "feature_mode": "hybrid"},
+    "spectranet-small-data": {"architecture": "spectranet", "online_sources": 0}
+  },
+  "datasets": [
+    {"id": "scaled-a", "dataset_seed": 202701011, "training_sources": 96, "length": 128,
+     "development_channels": ["awgn", "rayleigh", "rician"], "test_channels": ["awgn", "rayleigh", "rician"],
+     "variants": ["original-cnn", "residual-cnn", "spectranet", "spectranet-v3", "spectranet-small-data"]},
+    {"id": "scaled-b", "dataset_seed": 202701012, "training_sources": 96, "length": 128,
+     "development_channels": ["awgn", "rayleigh", "rician"], "test_channels": ["awgn", "rayleigh", "rician"],
+     "variants": ["original-cnn", "residual-cnn", "spectranet", "spectranet-v3", "spectranet-small-data"]},
+    {"id": "scaled-c", "dataset_seed": 202701013, "training_sources": 96, "length": 128,
+     "development_channels": ["awgn", "rayleigh", "rician"], "test_channels": ["awgn", "rayleigh", "rician"],
+     "variants": ["original-cnn", "residual-cnn", "spectranet", "spectranet-v3", "spectranet-small-data"]}
+  ]
+}

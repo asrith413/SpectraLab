@@ -1,0 +1,26 @@
+{
+  "purpose": "Confirm the two-model pair on seeds that influenced no design choice",
+  "training": {
+    "epochs": 15, "batch_size": 213, "schedule": "cosine", "snr_weight": 0, "architecture": "spectranet",
+    "online_sources": 600, "exposure_labels": ["8PAM", "32QAM"], "exposure_weight": 0.5,
+    "nominal_fpr": 0.1, "noise_cutoffs": true
+  },
+  "models": {"current": {"feature_mode": "raw"}, "symbol": {"feature_mode": "symbol"}},
+  "dataset": {
+    "training_sources": 96, "calibration_sources": 96, "test_sources": 96, "length": 512,
+    "development_channels": ["awgn", "rayleigh", "rician"], "test_channels": ["awgn", "rayleigh", "rician"]
+  },
+  "seeds": [
+    {"dataset_seed": 202702111, "training_seed": 311},
+    {"dataset_seed": 202702112, "training_seed": 313},
+    {"dataset_seed": 202702113, "training_seed": 317}
+  ],
+  "score": "softmax",
+  "comparison": "Pair minus the current model alone, on the same test windows, pooled over all seeds",
+  "criteria": {
+    "unknown_gain_lower_bound_above": 0.0,
+    "64QAM_gain_lower_bound_above": 0.0,
+    "4PAM_change_at_least": -0.05,
+    "false_alarm_rate_at_most": 0.12
+  }
+}
