@@ -1,0 +1,23 @@
+{
+  "purpose": "Confirm the pattern-misfit detector on new signals. No signal from these seeds existed when this was committed.",
+  "models": "Trained V8 confirmation runs, which had no part in the V9 design. They name the signal type and form the V8 baseline.",
+  "signals": {
+    "length": 512, "channels": ["awgn", "rayleigh", "rician"], "calibration_sources": 288, "test_sources": 192,
+    "related_unknown": ["64QAM", "4PAM"], "unrelated_unknown": ["8PSK", "16PSK"]
+  },
+  "seeds": [
+    {"signal_seed": 202703111, "model_run": "seed-202702111"},
+    {"signal_seed": 202703112, "model_run": "seed-202702112"},
+    {"signal_seed": 202703113, "model_run": "seed-202702113"}
+  ],
+  "nominal_fpr": 0.1,
+  "comparison": "Pattern detector minus the V8 pair on the same signals and calibration windows, pooled over all seeds",
+  "criteria": {
+    "related_gain_lower_bound_above": 0.0,
+    "64QAM_gain_lower_bound_above": 0.1,
+    "unrelated_gain_lower_bound_above": 0.1,
+    "4PAM_change_at_least": -0.05,
+    "false_alarm_rate_at_most": 0.12,
+    "clean_channel_false_alarm_rate_at_most": 0.15
+  }
+}
