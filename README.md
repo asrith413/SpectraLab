@@ -4,10 +4,10 @@ SpectraLab is a web platform for noise-aware, open-set RF modulation detection. 
 
 ## Run the research workspace locally
 
-Clone the `spectralab-v7-research` branch (do not omit `-b`, as `main` is an older revision):
+Clone the `spectralab-v9-pattern-fit` branch (do not omit `-b`, as `main` is an older revision):
 
 ```sh
-git clone -b spectralab-v7-research https://github.com/asrith413/SpectraLab.git
+git clone -b spectralab-v9-pattern-fit https://github.com/asrith413/SpectraLab.git
 cd SpectraLab
 ```
 
@@ -85,6 +85,7 @@ Playwright creates an isolated temporary workspace and starts its own API on por
 ## Handoff
 
 - [Teammate guide](docs/SpectraLab_Teammate_Guide.txt)
+- Plain-text notes that cover the project up to V7: [what it does](docs/what_the_project_does.txt), [how the website works](docs/how_the_website_works.txt) and [viva questions](docs/viva_questions.txt)
 - [Architecture and deployment](docs/architecture.md)
 - [Data and methodology](docs/methodology.md)
 - [Known-class classifier benchmark and confusion matrices](docs/classifier-benchmark.md)
@@ -163,3 +164,12 @@ On those RadioML blocks, separately calibrated SpectraNet-V3 achieved 17.71% 64Q
 ## V8 two-model unknown detection
 
 The [V8 report](docs/v8-research-report.md) covers fresh training data every epoch, outlier exposure, noise-level cutoffs and a two-model pair. On three new synthetic seeds the pair passed its predeclared rules. It caught 40.5% of unknown windows, against 37.7% for the stronger single model, with 10.7% false alarms. Most 64QAM is still missed, and V8 has not been tested on RadioML or recorded signals. The application keeps its existing default.
+
+## V9 unknown detection by symbol-pattern fit
+
+The [V9 report](docs/v9-research-report.md) covers a detector that checks how well the received symbols fit the pattern of the type they were given, before and after blind echo correction. On three new synthetic seeds it caught 39.4% of 64QAM windows against 13.1% for the V8 pair, and 46.7% of 8PSK and 16PSK windows against 9.6%, at 10.0% false alarms. **It failed its predeclared confirmation**, because false alarms on clean signals under Rayleigh fading were 16.2% and the limit was 15%. It is also slightly worse than V8 on 4PAM. The application keeps its existing default.
+
+## Evidence and paper draft
+
+- `evidence/` holds the V6 and V7 prediction and metric archives, and the six trained V8 confirmation models that the V9 run reuses.
+- [paper/](paper/README.md) holds an unsubmitted draft in the IEEE Access format, with placeholders for the authors.

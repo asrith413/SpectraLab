@@ -1,0 +1,204 @@
+================================================================================
+SPECTRALAB: VIVA QUESTIONS & MODEL ANSWERS (BASIC TO HARD)
+================================================================================
+
+--------------------------------------------------------------------------------
+PART 1: BASIC QUESTIONS (FUNDAMENTALS, SIGNALS & WEB ARCHITECTURE)
+--------------------------------------------------------------------------------
+
+Q1. What is SpectraLab and what problem does it solve?
+A: SpectraLab is a noise-aware, open-set RF (Radio Frequency) modulation
+   detection platform. Standard modulation classifiers assume every incoming
+   signal belongs to a fixed set of known classes (closed-set). In real
+   wireless environments, an unfamiliar modulation can appear and be silently
+   misclassified with high confidence. SpectraLab places a calibrated open-set
+   detector in front of the classifier to flag unknown modulations (e.g., 8PSK,
+   64QAM) before exposing a known-class prediction (e.g., BPSK, QPSK, 16QAM).
+
+Q2. What is I/Q data and what are the input dimensions in SpectraLab?
+A: I/Q stands for In-phase (I) and Quadrature (Q) components of a complex
+   baseband signal (s[n] = I[n] + j*Q[n]). SpectraLab uses channel-first
+   float32 tensors of shape [2, 128] — two channels (I and Q) across 128
+   complex time samples per window.
+
+Q3. Which modulation classes and SNR levels are used in the project?
+A: The seven supported classes in `packages/rf_core/core.py` are:
+   BPSK, QPSK, 8PSK, 16QAM, 4PAM, 16PSK, and 64QAM.
+   The default pilot uses BPSK, QPSK, and 16QAM as known classes, and 8PSK as
+   the held-out unknown class. Nominal SNR levels are (-12, -6, 0, 6, 12, 18) dB.
+
+Q4. How is the synthetic baseband signal generated?
+A: At 200 kS/s with 4 samples per symbol, symbols are pulse-shaped using a
+   unit-energy root-raised-cosine (RRC) filter (0.35 rolloff, 10-symbol span).
+   The generator adds bounded carrier phase offset, frequency offset, gain
+   variation, randomized sample alignment, and complex AWGN (half the target
+   noise power in I and half in Q), then crops the central 128 samples.
+
+Q5. What is the difference between the Public Demo (`/demo/`) and the Research
+    Workspace (`/app/`) on the website?
+A: - Public Demo (`/demo/`, `/research/`, `/methodology/`): Runs completely in
+     the browser using frozen pilot weights (`public/pilot/`) and confirmation
+     study exports (`public/study/`), requiring no backend API or login.
+   - Research Workspace (`/app/`): Connects to the FastAPI backend (`/api/v1`)
+     to launch custom training runs, upload NPY/NPZ datasets, run single/batch
+     inference, save analyses, and export reports.
+
+Q6. What tech stack powers the frontend and backend?
+A: Frontend: Next.js 16.4.6 (App Router, static export), React 19, TypeScript,
+   Tailwind CSS v4, Plotly.js, and `openapi-fetch` typed against the OpenAPI
+   schema (`packages/api_client/schema.d.ts`).
+   Backend: FastAPI, SQLAlchemy + Alembic (SQLite in dev, PostgreSQL in prod),
+   PyTorch + NumPy + SciPy + scikit-learn, and Celery/Redis (or a local thread
+   dispatcher in dev).
+
+
+--------------------------------------------------------------------------------
+PART 2: INTERMEDIATE QUESTIONS (MODELS, CALIBRATION & SYSTEM DESIGN)
+--------------------------------------------------------------------------------
+
+Q7. How does the Autoencoder (AE) differ from the Denoising Autoencoder (DAE)
+    for open-set detection?
+A: - AE is trained to reconstruct the normalized noisy input window itself.
+   - DAE is trained to reconstruct the aligned clean reference waveform from
+     the noisy input.
+   At inference, both compute the normalized received-to-reconstruction Mean
+   Squared Error (MSE). Unknown modulations lack the learned constellation and
+   pulse structure of known classes, yielding higher reconstruction error.
+
+Q8. Why does `input-rms-v1` normalize BOTH the noisy input and the clean
+    reference using the RECEIVED signal's RMS?
+A: If the clean reference were normalized independently, amplitude/SNR scaling
+   information between the noisy observation and its clean target would be
+   lost, breaking the MSE relationship. Scaling both sides by the received
+   window's RMS keeps the reconstruction target consistent with the input.
+
+Q9. Explain the three calibration modes: `global`, `oracle`, and `estimated`.
+A: Calibration fits an upper empirical quantile (default target: 10% FPR on
+   known-only calibration data):
+   - `global`: One threshold across all SNR levels.
+   - `oracle`: Separate threshold per true nominal SNR (diagnostic upper bound,
+     since true SNR is unknown in deployment).
+   - `estimated`: Separate threshold per SNR bin indexed by a separate frozen
+     SNR-estimator CNN (`snr.pt`). If the estimate is missing, out of range, or
+     lacks calibration support, it falls back to the `global` threshold.
+
+Q10. Why is "source-group splitting" critical instead of randomly splitting
+     128-sample windows?
+A: Multiple noise/impairment variants (or overlapping crops) generated from the
+   same underlying source waveform are statistically correlated. If variants of
+   one source appear in both `train` and `test`/`calibration`, the model
+   memorizes source-specific characteristics (data leakage), inflating metrics.
+   SpectraLab assigns every variant of a source to the same `group` ID and
+   keeps each group strictly in one partition (`train`, `validation`,
+   `calibration`, or `test`).
+
+Q11. How does the backend ensure training jobs aren't lost or duplicated if a
+     client retries or a worker crashes?
+A: - Idempotency: `POST /experiments/pilot/runs` accepts an `Idempotency-Key`
+     header to prevent duplicate launches on network retries.
+   - Transactional Outbox: Creating a run writes the `runs` row, initial
+     `events` row, and `outbox` row in one atomic DB transaction.
+   - Worker Leases: Workers claim runs with an attempt ID and lease, check
+     lease ownership at safe points, and write outputs to attempt-scoped
+     prefixes before committing success. Expired leases allow one automatic
+     retry.
+   - Progress Streaming: The frontend receives live updates via SSE
+     (`/runs/{id_}/events` with `Last-Event-ID` resume) and 5s polling fallback.
+
+Q12. How does authentication work in local development vs. production?
+A: In local dev (`SPECTRA_DEV_IDENTITY=1`), unauthenticated requests default to
+   the seeded `local-researcher` identity. In production (`SPECTRA_ENV=production`),
+   FastAPI enforces HTTPS Supabase Auth and verifies `ES256`/`RS256` JWTs
+   against Supabase's JWKS endpoint (`/.well-known/jwks.json`), checking
+   issuer, audience, expiry, and workspace membership.
+
+
+--------------------------------------------------------------------------------
+PART 3: ADVANCED QUESTIONS (OPEN-SET SCORING, ARCHITECTURES & STATISTICS)
+--------------------------------------------------------------------------------
+
+Q13. Besides reconstruction MSE, what other open-set scoring methods does
+     SpectraLab implement?
+A: In `packages/rf_core/core.py` and `open_set.py`:
+   - `cnn`: `1 - max(softmax(logits))` (baseline confidence score).
+   - `energy`: Negative temperature-scaled log-sum-exp of known-class logits.
+   - `mahalanobis`: Minimum squared Mahalanobis distance to known-class
+     centroids using pooled within-class covariance with shrinkage (default
+     10% / `0.1`).
+   - `prototype`: Minimum squared Euclidean distance to known-class centroids in
+     embedding space.
+
+Q14. What architectural alternatives are available in `packages/rf_core/models.py`?
+A: - Classifiers: Standard CNN, `ResidualPredictor` (1D Conv + BatchNorm +
+     `ResidualBlock` + AdaptiveAvgPool), and `MLPPredictor` (configurable
+     widths and dropout).
+   - Reconstructors: `historical`, `bottleneck` (`BottleneckReconstructor` with
+     latent 16/32/64/128), and `residual_bottleneck`.
+   - Spectral Loss: `reconstruction_loss` optionally adds a frequency-domain
+     term (`denoising_frequency_weight`) comparing unitary FFT magnitudes of
+     the complex I/Q prediction and target.
+
+Q15. Why are Raw AUROC, AUPRC, and OSCR all reported, and why does Raw AUROC
+     stay constant across calibration thresholds?
+A: - Raw AUROC measures ranking separability between known and unknown scores
+     across all possible cutoffs, so changing the operating threshold does not
+     change Raw AUROC.
+   - AUPRC (Average Precision) is sensitive to class imbalance between known
+     and unknown samples.
+   - OSCR (Open-Set Classification Rate) jointly evaluates whether known samples
+     are both accepted AND correctly classified vs. unknown false-acceptance
+     rate.
+
+Q16. How does SpectraLab compute confidence intervals without underestimating
+     variance?
+A: It uses **source-group bootstrap resampling** (200 resamples by default),
+   resampling independent source groups rather than individual windows, and
+   reports 95% percentile intervals.
+
+
+--------------------------------------------------------------------------------
+PART 4: HARD QUESTIONS (V7 ROBUSTNESS, NEGATIVE GATE & HARDWARE LIMITS)
+--------------------------------------------------------------------------------
+
+Q17. What critical failure did V7 discover in the V6 model?
+A: Although V6 looked strong under nominal combined conditions (~10.3% FPR),
+   on **clean (noiseless) inputs** its known-class FPR exploded to
+   **95.83%–98.44%** (nearly every clean known signal was falsely flagged as
+   unknown!), and on **held-out channel B** its FPR hit **60–63%**.
+   Specifically, true-class Mahalanobis distance jumped on clean inputs (+22.41
+   from amplitude quantiles, +20.45 from differential phase), causing BPSK and
+   16QAM clean windows to be misclassified as 16QAM/QPSK and rejected.
+
+Q18. What interventions did V7 test to fix V6, and what happened?
+A: V7 tested two dimensions (`configs/v7-robustness.json`):
+   1) **Balanced multi-condition training** (equal exposure across clean,
+      noise-only, multipath-only, and combined conditions) vs. nominal-only.
+   2) **Feature ablation** (dropping amplitude quantiles, keeping only
+      differential phase features).
+   Results:
+   - Balanced training with all features cut clean FPR from ~98% down to
+     **13.54%–16.15%** and improved nominal unknown recall by ~5.6–6.1 points.
+   - Dropping amplitude cut clean FPR further to ~0.5–1.0%, but destroyed
+     clean unknown recall (<5%) and dropped nominal AUROC (.443–.464).
+
+Q19. Why did V7 close with a "negative gate decision" and keep the existing
+     application default?
+A: Under the pre-registered `configs/v7-robustness.json` protocol, the frozen
+   V7 candidate failed multiple mandatory gates on independent screens:
+   1) Clean unknown recall was 3.13%–4.17% (below the 5% floor).
+   2) Held-out channel B FPR was 37.33%–38.98% (above the 15% cap).
+   3) On external RadioML 2016.10A, V7 tied SpectraNet-V3 on overall recall
+      (36.85%) but trailed on 64QAM recall (12.24% vs. 17.71%) and AUROC
+      (.685 vs. .752), missing the predeclared tolerance.
+   Therefore, V7 checkpoints remain experimental and were not promoted.
+
+Q20. Why can't RadioML 2016.10A or public OTA datasets like OTA-ModSet prove
+     recording-independent generalization?
+A: RadioML 2016.10A is a synthetic simulation archive whose index blocks act as
+   surrogate groups — they do not guarantee independent physical recordings.
+   Similarly, OTA-ModSet exposes window I/Q, class, and SNR without immutable
+   capture IDs or independent session IDs (`docs/v6-ota-capture-protocol.md`).
+   True recording-independent validation requires mapping every window to an
+   immutable capture ID, independent session ID, and shared source waveform ID
+   so train/calibration/test splits never share the same physical recording.
+================================================================================

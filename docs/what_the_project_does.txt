@@ -1,0 +1,143 @@
+================================================================================
+================================================================================
+SPECTRALAB: WHAT THE PROJECT IS DOING IN DETAIL
+================================================================================
+
+1. CORE SCIENTIFIC & ENGINEERING GOAL
+-------------------------------------
+SpectraLab is a research and engineering platform for **noise-aware, open-set
+radio frequency (RF) modulation detection**.
+
+In practical wireless receivers and spectrum-monitoring systems, a classifier
+trained only on known modulation schemes (closed-set classification) will
+confidently misclassify an unfamiliar or new modulation as one of the known
+classes. SpectraLab solves this by placing a **calibrated open-set detector**
+in front of the classifier:
+  1) Given a raw complex baseband I/Q window (`[2, 128]` float32), the detector
+     computes an anomaly / out-of-distribution score.
+  2) It compares that score against a **calibrated threshold** (optionally
+     conditioned on estimated SNR) fitted to hold a target known-class false
+     positive rate (FPR, default 10%).
+  3) Only if the signal is **accepted as known** does the system expose the
+     modulation class prediction (e.g., BPSK, QPSK, 16QAM); otherwise it flags
+     the window as **unknown / held-out** (default holdout: `8PSK`; extended
+     classes include `4PAM`, `16PSK`, `64QAM`).
+
+
+2. SIGNAL GENERATION & PREPROCESSING (`packages/rf_core/core.py`)
+-----------------------------------------------------------------
+- **Supported Classes:** `BPSK`, `QPSK`, `8PSK`, `16QAM`, `4PAM`, `16PSK`, `64QAM`.
+- **Baseband Synthesis:**
+    * Sample rate: `200 kS/s` (`RATE = 200_000`), `4` samples per symbol.
+    * Pulse shaping: Unit-energy root-raised-cosine (RRC) filter with `0.35`
+      rolloff and a `10`-symbol span (`scipy.signal.upfirdn`).
+    * Channel & RF Impairments: Bounded carrier phase offset, frequency offset,
+      gain variation, randomized sample alignment, and complex additive white
+      Gaussian noise (AWGN) across nominal SNR levels:
+      `(-12, -6, 0, 6, 12, 18)` dB.
+    * Output window: Central `128` complex samples formatted as `[2, 128]`
+      channel-first `[I, Q]` float32 arrays.
+- **Per-Window RMS Normalization (`input-rms-v1`):**
+    * Each received window is divided by its own complex magnitude RMS.
+    * Crucially, when training denoising models, the aligned clean reference
+      signal is scaled by the **received** window's RMS so amplitude/SNR cues
+      are preserved consistently between input and target.
+- **Source-Group Separation (Leakage Prevention):**
+    * Every noise/impairment variant derived from the same underlying source
+      waveform shares a `group` ID and stays strictly in its assigned split
+      (`train`, `validation`, `calibration`, `test`).
+    * Dataset imports (`services/api/imports.py`) enforce this grouping rule
+      and validate shapes, dtypes, and coverage before allowing training.
+
+
+3. DETECTOR & CLASSIFIER MODELS (`packages/rf_core/`)
+-----------------------------------------------------
+SpectraLab implements and benchmarks multiple model families:
+
+A. Reconstruction-Based Open-Set Detectors (`core.py`, `models.py`)
+   - **Autoencoder (AE):** Trained to reconstruct the normalized noisy input.
+   - **Denoising Autoencoder (DAE):** Trained to reconstruct the aligned clean
+     reference waveform from the noisy input.
+   - **Anomaly Score (`normalized-input-reconstruction-mse-v1`):**
+     Normalized received-to-reconstruction Mean Squared Error (MSE). Unknown
+     modulations whose constellation/symbol structure differs from known classes
+     incur higher reconstruction error.
+   - **Configurable Architectures (`ModelOptions`):**
+     * `historical`: Classic convolutional AE/DAE.
+     * `bottleneck`: `BottleneckReconstructor` compressing `[2, 128]` into a
+       latent vector of size `16`, `32`, `64`, or `128`.
+     * `residual_bottleneck`: Adds `ResidualBlock` layers to encoder/decoder.
+     * `denoising_frequency_weight`: Optional FFT magnitude spectral loss term
+       (`torch.fft.fft(..., norm="ortho")`) added to time-domain MSE.
+
+B. Supervised Known-Class Classifiers & SNR Estimator
+   - **Classifiers:** Standard `CNN`, `ResidualPredictor` (1D ResNet-style with
+     `BatchNorm1d` + `ResidualBlock`), or `MLPPredictor` (configurable widths
+     and dropout).
+   - **SNR Estimator (`snr.pt`):** A separate CNN trained to predict the
+     nominal SNR of a window at inference time without oracle labels.
+
+C. Logit- and Feature-Space Open-Set Scorers (`open_set.py`)
+   - **`cnn` (`one-minus-max-known-softmax-v1`):** `1 - max(softmax(logits))`.
+   - **`energy` (`negative-temperature-logsumexp-v1`):** Negative
+     temperature-scaled log-sum-exp of known-class logits.
+   - **`mahalanobis` (`minimum-squared-regularized-mahalanobis-v1`):**
+     Minimum squared Mahalanobis distance from the sample's embedding to known
+     class centroids, using pooled within-class covariance with shrinkage
+     (default `0.1`).
+   - **`prototype` (`minimum-squared-euclidean-prototype-v1`):** Minimum
+     squared Euclidean distance to known-class centroids in embedding space.
+
+
+4. CALIBRATION & THRESHOLDING MODES
+-----------------------------------
+Thresholds are fitted on an **independent `calibration` partition** containing
+only known classes (using the `"higher"` empirical quantile for target FPR):
+  - **`global`:** Single threshold across all SNRs.
+  - **`oracle` (nominal-SNR):** Per-SNR thresholds using true nominal SNR
+    (used as a diagnostic upper bound).
+  - **`estimated` (estimated-SNR):** Per-SNR-bin thresholds indexed by the
+    frozen SNR estimator (`snr.pt`). At inference, if the estimated SNR is
+    missing, out of range, or lacks calibration support, it falls back safely
+    to the `global` threshold.
+
+
+5. EVALUATION METRICS & STATISTICAL RIGOR
+-----------------------------------------
+- **Open-Set Metrics:** Known-class FPR, Unknown Recall (and per-holdout recall,
+  e.g., 8PSK, 64QAM, 256QAM), Raw AUROC, Average Precision (AUPRC), and Open-Set
+  Classification Rate (OSCR).
+- **Closed-Set Metrics:** Known-class accuracy and macro-F1 (when accepted).
+- **Uncertainty Quantification:** 95% percentile confidence intervals computed
+  via 200 **source-group bootstrap** resamples (resampling independent sources,
+  not correlated windows).
+
+
+6. RESEARCH EVOLUTION (PILOT -> V7)
+-----------------------------------
+The repository tracks seven research iterations (`docs/` & `configs/`):
+  - **Pilot & V2:** Established the AE vs. DAE vs. CNN confidence comparison on
+    synthetic 8PSK holdouts and ran an independent CPU confirmation study.
+  - **V3 (`spectranet.py`, `hybrid.py`, `offline_research.py`):** Introduced
+    `SpectraNet-V3`, hybrid RF descriptors, contrastive/metric learning, and
+    external transfer evaluation on **RadioML 2016.10A** (Zenodo DOI
+    `10.5281/zenodo.18397070`).
+  - **V4–V6:** Explored feature-space Mahalanobis scoring (5 ascending amplitude
+    quantiles + real/imag means of unit differential phasor and its square)
+    and channel-impairment robustness.
+  - **V7 (`docs/v7-research-report.md`, `configs/v7-robustness.json`):**
+    * **Problem diagnosed:** V6 achieved good nominal combined metrics but
+      suffered a severe **95.8%–98.4% clean-channel FPR** and poor transfer to
+      held-out channel B (`60–63%` FPR).
+    * **Intervention tested:** Balanced multi-condition training across clean,
+      noise-only, multipath-only, and combined profiles, plus an ablation
+      dropping amplitude features (differential phase only).
+    * **Outcome:** Balanced training cut clean-channel FPR from ~98% down to
+      ~13.5–16.2%, and improved nominal unknown recall by ~5.6–6.1 points.
+      However, clean unknown recall (3.13–4.17%) fell below the 5% gate floor,
+      held-out channel B FPR remained high (37.3–39.0%), and RadioML 64QAM
+      recall trailed `SpectraNet-V3` (12.24% vs. 17.71%).
+    * **Conclusion:** V7 closed with an explicit **negative gate decision**;
+      V7 checkpoints remain experimental while the production app retains its
+      existing default detector.
+================================================================================

@@ -1,0 +1,407 @@
+\documentclass{ieeeaccess}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\raggedbottom
+\renewcommand{\arraystretch}{1.12}
+
+\begin{document}
+% The official class loads its font maps itself under pdfLaTeX.
+\ifdefined\XeTeXversion
+  \special{pdf:mapfile +t1-times.map}
+  \special{pdf:mapfile +t1-formata.map}
+  \special{pdf:mapfile +t1-giovannistd.map}
+\fi
+\vol{--}
+\year{2026}
+\history{Date of publication xxxx 00, 0000, date of current version xxxx 00, 0000.}
+\doi{10.1109/ACCESS.0000.0000000}
+\title{Open-Set Radio Modulation Detection by Symbol-Pattern Fit After Blind Echo Correction}
+% PLACEHOLDER: author names, affiliations, funding and corresponding author.
+\author{\uppercase{First A. Author}\authorrefmark{1},
+\uppercase{Second B. Author}\authorrefmark{1}, and
+\uppercase{Third C. Author}\authorrefmark{1}}
+\address[1]{[Department], [Institution], [City] [Postal code], [Country]}
+\tfootnote{[Funding statement, or delete this line if there was no funding.]}
+\markboth{First A. Author \headeretal: Open-Set Modulation Detection by Symbol-Pattern Fit}{First A. Author \headeretal: Open-Set Modulation Detection by Symbol-Pattern Fit}
+\corresp{Corresponding author: [Name] (e-mail: [address]).}
+
+\begin{abstract}
+A modulation classifier trained on a fixed set of signal types assigns one of those types to every signal, including types it has never seen. Detectors based on classifier confidence often miss such signals when the unknown type resembles a known one. We propose a detector that asks a more direct question: do the received symbols fit the pattern of the type they were assigned? The detector recovers symbols, reduces multipath echoes with a short blind filter, and measures the misfit to the assigned constellation. It then compares that misfit with known signals received at a similar noise level and echo strength. We fixed the method and six pass rules before generating 24,192 simulated test windows. Compared with a confidence-based reference, the detector raised the share of 64QAM windows caught from 13.1\% to 39.4\% and the share of 8PSK and 16PSK windows from 9.6\% to 46.7\%. False alarms on known types were 10.0\%, against 9.6\% for the reference. The detector passed five of the six rules. It failed the sixth because it flagged 16.2\% of known signals under Rayleigh fading at 6~dB and above, where the limit was 15\%. It also caught 3.9 percentage points less 4PAM. The results support pattern fit as a test for unfamiliar modulations in simulated channels and show that strong multipath remains the main obstacle.
+\end{abstract}
+\begin{keywords}
+Automatic modulation classification, blind equalization, constellation, false-alarm control, multipath fading, open-set recognition, outlier exposure.
+\end{keywords}
+\titlepgskip=-21pt
+\maketitle
+
+\section{Introduction}
+\label{sec:introduction}
+\PARstart{A}{utomatic} modulation classification identifies how a radio signal carries its data from the received in-phase and quadrature (I/Q) samples. Neural networks do this well for the types they were trained on \cite{oshea2016,oshea2018,west2017}. A receiver in use will also meet types that were not in the training set. A standard classifier has no way to say so, and assigns one of its known labels. Open-set recognition adds the missing answer: the input may be unknown \cite{scheirer,geng}.
+
+Two properties of radio signals make this difficult. First, some modulations are close relatives. A 64-level quadrature amplitude modulation (64QAM) signal covers nearly the same region of the I/Q plane as 16QAM, so a classifier can assign it to 16QAM with high confidence. Second, noise and multipath echoes distort known signals. A detector that reacts to any distortion raises false alarms on signals it should accept.
+
+Most open-set detectors look for doubt inside the classifier, using its output probabilities or its internal features \cite{hendrycks,lee,bendale}. In our development experiments, a better classifier did not produce a better detector. Training on fresh signals in every epoch raised known-type accuracy from 50\% to 75\%, while the ability of the confidence score to rank unknown signals above known ones fell to chance level. The classifier had learned to separate its known types, and nothing in that task required it to notice what makes 64QAM different.
+
+This paper takes another route. The constellation of each known type is public knowledge. Once the classifier has named a type, we can check that answer directly by recovering the symbols and measuring how far they lie from the constellation of that type. The check uses no examples of unknown signals. It does need two supporting steps. Echoes must be reduced before the symbols are compared, and the allowed misfit must depend on the noise and echoes in the window.
+
+The paper makes three contributions:
+\begin{itemize}
+\item a detector that combines blind echo correction, pattern misfit, and rejection cutoffs matched to the estimated noise level, echo strength, and assigned type;
+\item a comparison with a confidence-based reference on 24,192 new test windows, with the method, seeds, and pass rules fixed in advance;
+\item an account of where the detector fails and why.
+\end{itemize}
+
+\section{Related Work}
+\subsection{Modulation Classification}
+Classical methods use likelihood tests or signal statistics \cite{dobre}. Likelihood methods compare the received symbols with each candidate constellation and perform well when the channel is known \cite{wei}. Higher-order cumulants separate many modulation families with little computation \cite{swami}. Convolutional networks learn features from raw I/Q samples \cite{oshea2016,west2017}, and have been tested on signals sent over the air \cite{oshea2018}. The proposed misfit is closest in spirit to the likelihood approach, but we use it to question one assigned label and not to choose among labels.
+
+\subsection{Open-Set Detection}
+Scheirer et al. formalized open-set recognition \cite{scheirer}, and Geng et al. survey later work \cite{geng}. Common scores include the maximum softmax probability \cite{hendrycks}, the distance to class centers in feature space \cite{lee}, and a recalibrated output layer known as OpenMax \cite{bendale}. Outlier exposure trains the network to give uncertain outputs on an auxiliary set of outliers \cite{oe}, and related losses reduce confident responses to unknown inputs \cite{dhamija}.
+
+Several studies apply open-set methods to modulation classification. They include metric learning with OpenMax \cite{ai}, semi-supervised learning \cite{soamc}, incremental contrastive learning \cite{openicl}, and few-shot learning \cite{fsos}. These methods place the decision in a learned feature space. We keep a learned classifier for naming the type and base the rejection on the known constellation. We did not run these methods on our data, so we make no claim about relative performance.
+
+\subsection{Blind Equalization}
+Blind equalizers undo a channel without a training sequence. Godard's method and the kurtosis criterion of Shalvi and Weinstein exploit the fact that digital symbols are less Gaussian than sums of overlapping symbols \cite{godard,shalvi}. Sampling faster than the symbol rate gives the equalizer extra views of the same symbols \cite{tong}. Fixed-point updates from independent component analysis solve similar problems in few iterations, for circular complex sources \cite{bingham} and noncircular ones \cite{novey}. We use an update of this kind because it converges within one short window and does not need the modulation type.
+
+\section{Signals and Data}
+\label{sec:data}
+\subsection{Simulated Signals}
+All signals come from our simulator. Random unit-energy symbols are shaped by a root-raised-cosine pulse with roll-off 0.35 and four samples per symbol, with a random start of zero to three samples. A window holds $L=512$ complex samples, or about 128 symbols. With $s[n]$ the shaped signal, the received window is
+\begin{equation}
+x[n]=\mathcal{Q}\!\left(e^{j2\pi\nu n}\!\!\sum_{\ell\in\{0,2,5\}}\!\! h_\ell\,u[n-\ell]\right)+w[n],
+\label{eq:channel}
+\end{equation}
+\begin{equation}
+u[n]=g\,e^{j(\theta+2\pi f n)}s[n].
+\end{equation}
+The gain $g$ is uniform on $[0.8,1.2]$, the phase $\theta$ is uniform on $[-\pi,\pi]$, and the carrier offset $f$ is uniform on $\pm0.003$ cycles per sample. The noise $w[n]$ is white and Gaussian. The signal-to-noise ratio (SNR) is defined over the full sampled bandwidth.
+
+Three channels are used. The additive white Gaussian noise (\emph{AWGN}) channel has $h_0=1$, no echoes, $\nu=0$, and no receiver mismatch. The \emph{Rayleigh} channel has three complex Gaussian taps with mean powers 0.7, 0.2, and 0.1. The \emph{Rician} channel adds a fixed first path with four times the power of the random part, so its echoes are weaker. Both fading channels include a small extra frequency shift $\nu$, uniform on $\pm0.001$ cycles per sample. They also include a receiver gain mismatch $\mathcal{Q}$ of up to 7\% between the I and Q branches. The taps are constant within a window. The receiver scales every window to unit average power.
+
+\subsection{Signal Types and Splits}
+Table~\ref{tab:data} lists the signal types. The classifiers are trained to name binary and quadrature phase-shift keying (BPSK and QPSK) and 16QAM. They also see 32QAM and eight-level pulse-amplitude modulation (8PAM) during training as outlier exposure types. Four types serve as unknowns. We call 64QAM and 4PAM \emph{related} unknowns, since each belongs to the same family as an exposure type. We call 8PSK and 16PSK \emph{unrelated} unknowns, since no exposure type uses phase-shift keying (PSK). No unknown type is used for training or for setting cutoffs.
+
+\begin{table}[!t]
+\caption{Signal Types and Data for Each Confirmation Seed}
+\label{tab:data}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lll}
+\hline
+Use & Types & Windows \\
+\hline
+Classifier training & BPSK, QPSK, 16QAM & 10,800 per epoch \\
+Outlier exposure & 8PAM, 32QAM & 7,200 per epoch \\
+Cutoff calibration & BPSK, QPSK, 16QAM & 5,184 \\
+Test, known & BPSK, QPSK, 16QAM & 3,456 \\
+Test, related unknown & 64QAM, 4PAM & 2,304 \\
+Test, unrelated unknown & 8PSK, 16PSK & 2,304 \\
+\hline
+\end{tabular}
+\end{table}
+
+Each random waveform and channel draw forms one \emph{source}. A source produces six windows, one at each SNR from $-12$ to $18$~dB in 6-dB steps. Sources are never shared between training, calibration, and testing, and all six windows from a source stay together when we compute uncertainty.
+
+\section{Proposed Detector}
+\label{sec:method}
+Fig.~\ref{fig:overview} shows the detector. A classifier names the type, the symbols are recovered with and without echo correction, and the better fit to the named pattern is compared with known signals received in similar conditions.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{fig1-overview.pdf}
+\caption{Overview of the proposed detector. Blue boxes mark the steps that replace the confidence score of the reference detector.}
+\label{fig:overview}
+\end{figure*}
+
+\subsection{Classifier}
+Two convolutional networks share one design. Three parallel convolutions with kernel lengths 3, 5, and 7 feed two residual blocks with 48 and 64 channels, followed by channel and temporal attention. The mean and standard deviation over time are projected to a 64-value embedding and then to three class scores. The first network uses the raw window and has about 102,000 parameters. The second also receives 19 measurements of symbol amplitude and has about 107,000. The class probabilities of the two networks are averaged, and the largest average names the type.
+
+Each network is trained for 15 epochs with AdamW \cite{adamw}, a learning rate of $10^{-3}$ with cosine decay, weight decay of 0.01, and batches of 213 windows. New training sources are drawn in every epoch. The loss is the cross-entropy on known windows plus 0.5 times the cross-entropy between the output and a uniform distribution on exposure windows \cite{oe}.
+
+\subsection{Symbol Recovery}
+The window passes through a filter matched to the transmit pulse, and 20 samples are dropped at each end. For the \emph{plain} symbols, we keep one sample per symbol at the timing offset with the highest average power. This works when there are no echoes.
+
+For the \emph{corrected} symbols, we first estimate the carrier drift from the strongest spectral line of the squared signal and remove it. Without this step, two overlapping echoes of a drifting BPSK signal can look like one regular signal. We then keep every second sample and stack six consecutive values, covering three symbols, into a vector for each symbol period. The vectors are whitened onto their four strongest principal directions to give $\mathbf z_i$. A unit-norm filter $\mathbf w$ produces the symbols $y_i=\mathbf w^{H}\mathbf z_i$ and is updated by
+\begin{equation}
+\mathbf w\leftarrow \mathrm{E}\!\left[\mathbf z|y|^2y^*\right]-2\mathbf w-\mathrm{E}\!\left[(y^*)^2\right]\mathrm{E}\!\left[\mathbf z\mathbf z^{T}\right]\mathbf w^*,
+\label{eq:update}
+\end{equation}
+followed by normalization. The averages run over the symbols in the window. The last term accounts for noncircular types such as BPSK \cite{novey}. We run ten updates from each of four starting filters and keep the output with the lowest normalized kurtosis,
+\begin{equation}
+\kappa=\mathrm{E}\!\left[|y|^4\right]-2-\left|\mathrm{E}\!\left[y^2\right]\right|^2,\qquad \mathrm{E}\!\left[|y|^2\right]=1.
+\end{equation}
+The removed drift is then restored, so both versions of the symbols go through the same final step.
+
+\subsection{Pattern Misfit}
+Let $\mathcal C_k$ be the constellation of the assigned type $k$, and let $y_i$ be $N$ recovered symbols with unit average power. The remaining frequency offset $\hat f$ and phase $\hat\phi$ are estimated from the strongest spectral line of $y_i^{M}$, with $M=2$ for BPSK and $M=4$ for QPSK and 16QAM. This is a standard way to remove the data from the carrier \cite{viterbi}. The misfit is the mean squared distance to the nearest point of the scaled pattern:
+\begin{equation}
+d_k(\mathbf y)=\min_{a}\frac1N\sum_{i=1}^{N}\min_{c\in\mathcal C_k}\left|y_ie^{-j(2\pi\hat f i+\hat\phi)}-ac\right|^2 .
+\label{eq:misfit}
+\end{equation}
+The scale $a$ takes eight values from 0.70 to 1.05, since noise adds power and shrinks the pattern relative to the received symbols. The final misfit is the smaller of the values for the plain and corrected symbols. The correction can slightly damage a window that had no echoes, and this choice avoids that cost.
+
+Fig.~\ref{fig:constellations} illustrates the idea. Before correction, both signals fit the 16QAM pattern equally badly. After correction, the 16QAM symbols gather around the grid, while the 64QAM symbols still fall between its points.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig2-constellations.pdf}
+\caption{Recovered symbols (dots) and the fitted 16QAM pattern (crosses) for two simulated windows under Rayleigh fading at 18~dB. Each row shows the window with the median corrected misfit among 101 examples.}
+\label{fig:constellations}
+\end{figure}
+
+\subsection{Matching the Conditions}
+Noise and echoes raise the misfit of known signals too. We therefore estimate both from the spectrum of the window, without using the assigned type.
+
+\textit{Noise level.} The signal ends near 0.17 cycles per sample, so power beyond 0.2 cycles per sample is noise. Comparing it with the power inside the band gives an SNR estimate, which is assigned to the nearest of the six SNR levels.
+
+\textit{Echo strength.} Echoes boost some frequencies and weaken others. We split the central band into eight parts, subtract the noise, divide by the known pulse spectrum, and take the standard deviation of the logarithms. All types share one pulse shape, so the measure does not depend on the type. At each noise level, the calibration windows are divided into three equal groups by echo strength.
+
+\textit{Decision.} The misfit is converted to a rank: the share of known calibration windows with the same noise level, echo group, and assigned type whose misfit is no larger. If such a group holds fewer than 40 windows, the assigned type is ignored, and then the echo group. For each noise level, the cutoff on this rank is the 90th percentile over all known calibration windows, for a target false-alarm rate of 10\%. A window above the cutoff is flagged as unknown.
+
+\section{Evaluation}
+\subsection{Reference Detector}
+The reference uses the same two networks and the same assigned type. For each network, the score is one minus the largest class probability. Each score is ranked among known calibration windows at the same noise level, and the larger rank is used. The cutoffs are fitted per noise level to the same 10\% target. In a separate confirmation on 8,640 windows, this reference caught 40.5\% of 64QAM and 4PAM windows, against 37.7\% for the first network alone. Both detectors share the classifier, so they have the same known-type accuracy and any difference comes from the rejection step.
+
+\subsection{Locked Confirmation}
+The detector was designed on two development seeds. We then committed the code, three new signal seeds, and six pass rules to version control before generating any of the confirmation signals. The networks came from the earlier confirmation of the reference, and neither they nor their training seeds were used to design the proposed detector. Each seed supplies new calibration and test signals. The rules, listed with their outcomes in Table~\ref{tab:rules}, cover gains on each group of unknowns, the loss allowed on 4PAM, and false alarms overall and in each channel.
+
+\subsection{Measures}
+The \emph{caught} rate is the share of unknown windows flagged as unknown. The \emph{false-alarm} rate is the share of known windows flagged as unknown. The area under the receiver operating characteristic curve (AUROC) describes how well a score ranks unknown above known windows over all cutoffs, where 0.5 is chance. Differences between detectors are computed on the same windows. Their 95\% intervals come from 4,000 bootstrap draws that resample whole sources within each seed and signal type \cite{field}. The intervals reflect the choice of test signals. They do not include variation from retraining the networks.
+
+\section{Results}
+\subsection{Overall Comparison}
+Table~\ref{tab:main} gives the main result. The proposed detector caught three times as much 64QAM and nearly five times as much 8PSK and 16PSK, with a similar false-alarm rate. It caught 3.9 points less 4PAM, and the interval excludes zero. Known-type accuracy was 80.5\% for both detectors over all SNRs and 97.0\% at 6~dB and above.
+
+\begin{table*}[!t]
+\caption{Confirmation Results Over Three New Seeds and 24,192 Test Windows. Rates Are Percentages, and Changes Are Percentage Points With 95\% Intervals}
+\label{tab:main}
+\centering
+\footnotesize
+\begin{tabular}{lrrrl}
+\hline
+Measure & Windows & Reference & Proposed & Change \\
+\hline
+64QAM caught & 3,456 & 13.1 & \textbf{39.4} & $+26.3$ \,[$+24.2$, $+28.4$] \\
+4PAM caught & 3,456 & \textbf{63.3} & 59.4 & $-3.9$ \,[$-5.8$, $-2.0$] \\
+8PSK caught & 3,456 & 9.4 & \textbf{46.6} & $+37.2$ \,[$+34.7$, $+39.6$] \\
+16PSK caught & 3,456 & 9.7 & \textbf{46.9} & $+37.2$ \,[$+34.8$, $+39.6$] \\
+\hline
+Related unknowns caught (64QAM, 4PAM) & 6,912 & 38.2 & \textbf{49.4} & $+11.2$ \,[$+9.8$, $+12.6$] \\
+Unrelated unknowns caught (8PSK, 16PSK) & 6,912 & 9.6 & \textbf{46.7} & $+37.2$ \,[$+35.5$, $+38.9$] \\
+False alarms on known types & 10,368 & 9.6 & 10.0 & $+0.4$ \,[$-0.5$, $+1.4$] \\
+\hline
+\end{tabular}
+\end{table*}
+
+The AUROC for related unknowns was 0.752, against 0.762 for the reference. The proposed detector therefore does not rank all windows better. Its gain lies near the chosen operating point and in cleaner signals.
+
+\subsection{Pass Rules}
+The detector passed five of the six rules in Table~\ref{tab:rules}, so the confirmation as a whole failed. The missed rule required at most 15\% false alarms in every channel at 6~dB and above. Under Rayleigh fading, the detector flagged 280 of 1,728 known windows, or 16.2\%. A bootstrap interval computed afterwards is 13.9--18.7\%, so the data do not show clearly whether the true rate is above or below the limit. We keep the original limit and report the rule as failed.
+
+\begin{table}[!t]
+\caption{Pass Rules Fixed Before the Confirmation. Values Are Percentages or Percentage Points}
+\label{tab:rules}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lrrl}
+\hline
+Rule & Required & Observed & Result \\
+\hline
+Related gain, lower bound & $>0$ & 9.8 & Pass \\
+64QAM gain, lower bound & $>10$ & 24.2 & Pass \\
+Unrelated gain, lower bound & $>10$ & 35.5 & Pass \\
+4PAM change & $\geq-5$ & $-3.9$ & Pass \\
+False alarms, overall & $\leq12$ & 10.0 & Pass \\
+False alarms, worst channel$^{\mathrm{a}}$ & $\leq15$ & 16.2 & \textbf{Fail} \\
+\hline
+\multicolumn{4}{l}{$^{\mathrm{a}}$At 6 dB and above.}
+\end{tabular}
+\end{table}
+
+\subsection{Effect of Noise}
+Fig.~\ref{fig:snr} shows the results at each SNR. The gains appear from 6~dB upward. At 18~dB, the proposed detector caught 78.0\% of 64QAM, against 22.2\% for the reference. At 0~dB and below, it caught only 13.1\% of 64QAM and about 12\% of the PSK unknowns, close to the false-alarm rate of 10.1\%. False alarms stayed near the 10\% target at every SNR for both detectors.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig3-snr.pdf}
+\caption{Share of test windows flagged as unknown at each SNR. High values are better for the three unknown groups. Values near the 10\% target are expected for known types.}
+\label{fig:snr}
+\end{figure}
+
+\subsection{Effect of the Channel}
+Table~\ref{tab:channel} separates the channels at 6~dB and above. Without echoes, the proposed detector caught 85.2\% of 64QAM and more than 99\% of the other unknowns, with 1.3\% false alarms. Performance fell as echoes grew stronger. False alarms were lower than for the reference under Rayleigh fading, but higher under Rician fading, at 12.2\% against 5.5\%.
+
+\begin{table}[!t]
+\caption{Results by Channel at 6~dB and Above, in Percent}
+\label{tab:channel}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{llrrrr}
+\hline
+Channel & Detector & 64QAM & 4PAM & PSK$^{\mathrm{a}}$ & False alarms \\
+\hline
+AWGN & Reference & 23.8 & 96.2 & 0.0 & 2.7 \\
+ & Proposed & \textbf{85.2} & \textbf{99.8} & \textbf{99.4} & \textbf{1.3} \\
+Rician & Reference & 13.5 & \textbf{94.3} & 2.2 & \textbf{5.5} \\
+ & Proposed & \textbf{65.6} & 92.7 & \textbf{87.0} & 12.2 \\
+Rayleigh & Reference & 15.5 & \textbf{92.5} & 28.0 & 19.4 \\
+ & Proposed & \textbf{46.4} & 68.9 & \textbf{59.3} & \textbf{16.2} \\
+\hline
+\multicolumn{6}{l}{$^{\mathrm{a}}$8PSK and 16PSK combined.}
+\end{tabular}
+\end{table}
+
+The loss of 4PAM is concentrated under Rayleigh fading, where the caught rate fell from 92.5\% to 68.9\%. The assigned type explains it. In that channel, 36.5\% of 4PAM windows were named 16QAM, and only 14.8\% of those were flagged. All of the 4PAM windows named BPSK or QPSK were flagged. Four points on a line fit poorly to the two points of BPSK, but a distorted version of them fits the dense 16QAM grid well enough.
+
+\subsection{How Much Echo Correction Can Help}
+Before building the detector, we measured how well 16QAM and 64QAM can be separated when nothing else has to be decided. Table~\ref{tab:diagnostic} compares three tests. The \emph{ideal} receiver knows the exact channel, timing, phase, and noise level. The \emph{trained} test is a gradient-boosted classifier on symbol amplitudes and pattern distances, fitted with examples of both types. The \emph{misfit} test uses only the distance to the 16QAM pattern. The trained test is a diagnostic. No detector in this paper was trained on 64QAM.
+
+\begin{table}[!t]
+\caption{AUROC for Separating 16QAM From 64QAM on Diagnostic Data}
+\label{tab:diagnostic}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{lrccccc}
+\hline
+ & & & \multicolumn{2}{c}{Trained} & \multicolumn{2}{c}{Misfit} \\
+Channel & SNR & Ideal & Plain & Corrected & Plain & Corrected \\
+\hline
+AWGN & 6 & 1.00 & 0.93 & 0.93 & 0.95 & 0.67 \\
+ & 12 & 1.00 & 1.00 & 1.00 & 1.00 & 0.94 \\
+ & 18 & 1.00 & 1.00 & 1.00 & 0.99 & 0.95 \\
+Rician & 6 & 1.00 & 0.63 & 0.68 & 0.70 & 0.73 \\
+ & 12 & 1.00 & 0.82 & 0.97 & 0.81 & 0.93 \\
+ & 18 & 1.00 & 0.86 & 0.97 & 0.84 & 0.95 \\
+Rayleigh & 6 & 0.95 & 0.43 & 0.48 & 0.57 & 0.58 \\
+ & 12 & 1.00 & 0.58 & 0.80 & 0.60 & 0.76 \\
+ & 18 & 1.00 & 0.61 & 0.85 & 0.62 & 0.77 \\
+\hline
+\end{tabular}
+\end{table}
+
+The ideal receiver was nearly perfect in every channel, so the echoes hide the difference between the types without destroying it. Blind correction recovered a large part of it at 12 and 18~dB. At 6~dB under Rayleigh fading, it gave no useful gain. The correction also lowered the misfit AUROC on the AWGN channel, which is why the detector keeps the better of the plain and corrected fits. These measurements used an early form of the correction, without the drift removal and the last term of (\ref{eq:update}). We added both after finding that BPSK symbols were not restored correctly.
+
+\subsection{Contribution of Each Part}
+Table~\ref{tab:ablation} compares variants on the two development seeds. These signals guided the design, so the values show which parts matter and are not independent evidence. Replacing confidence with misfit produced most of the gain on the PSK unknowns. Matching the echo strength nearly doubled the 64QAM caught, at some cost on PSK. Adding the confidence scores back to the misfit helped 4PAM slightly but lost ground on the other types, so the final detector uses the misfit alone.
+
+\begin{table}[!t]
+\caption{Detector Variants on Two Development Seeds, Mean Percentages}
+\label{tab:ablation}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{lrrrr}
+\hline
+Variant & 64QAM & 4PAM & PSK & False alarms \\
+\hline
+Reference & 14.6 & 62.8 & 7.9 & 10.3 \\
+Reference, echo groups & 25.9 & 61.5 & 6.3 & 10.3 \\
+Misfit, no echo groups & 21.0 & 62.9 & 53.8 & 9.9 \\
+Misfit, echo groups (proposed) & \textbf{40.0} & 60.4 & 47.8 & 8.8 \\
+Misfit and reference, echo groups & 30.4 & \textbf{64.4} & 38.7 & 9.5 \\
+\hline
+\end{tabular}
+\end{table}
+
+Earlier pilot runs on the same two development seeds shaped the classifier. With 128-sample windows and one cutoff, outlier exposure to 8PAM and 32QAM raised the AUROC for related unknowns from 0.49 to 0.69. Exposure to 8PSK and 16PSK left it at 0.48. This suggests that outlier exposure taught the network about particular families and not about unfamiliar signals in general. Moving to 512 samples raised known-type accuracy from 73\% to 79\% without improving the detection of 64QAM by confidence.
+
+\section{Discussion}
+\subsection{What the Results Show}
+The proposed detector succeeds where the confidence score has least to offer. The classifiers assigned 99.6\% of 64QAM windows at 6~dB and above to 16QAM, and more than 92\% of the PSK unknowns to QPSK. The assigned label is a reasonable nearest match, and the confidence score gives little warning. The misfit does, because it tests a property that the classifier was never asked to learn. The gain on 8PSK and 16PSK matters most for generality, since no similar type was used in training.
+
+The results also show a structural weakness. The misfit can reject a dense signal that was assigned a sparse pattern. It is much weaker in the other direction, because a dense pattern has a point near almost any symbol. The 4PAM errors under Rayleigh fading are of this kind. Checking whether the recovered symbols use every point of the assigned pattern is a natural extension that we have not tested.
+
+False alarms remain uneven across channels. The cutoffs hold the overall rate near 10\%, but signals with strong echoes take more than their share. Three echo groups describe the channel only coarsely, and the blind correction sometimes fails on 128 symbols. Longer windows or a better equalizer may help, and the ideal results in Table~\ref{tab:diagnostic} show that there is room for improvement.
+
+\subsection{Limitations}
+\begin{itemize}
+\item \textbf{Simulated data only.} Training and test signals come from the same simulator. Real receivers add interference, hardware effects, and channels that we did not model. We have not tested the detector on recorded signals or on public datasets such as RadioML \cite{osheawest}.
+\item \textbf{Known signal format.} The method assumes the pulse shape, four samples per symbol, and a small carrier offset. A practical system would have to estimate these.
+\item \textbf{Few unknown types.} We tested four unknown types, all with linear modulation. All four were also present in the development data, though never in training or calibration. Other formats, such as frequency modulation, may behave differently.
+\item \textbf{Clean signals needed.} At 0~dB and below, the detector is close to its false-alarm rate for every unknown except 4PAM.
+\item \textbf{Cost not measured.} The detector runs two networks and an iterative filter. We did not measure its running time.
+\end{itemize}
+
+\section{Conclusion}
+We presented an open-set modulation detector that checks whether received symbols fit the pattern of the type they were assigned. On new simulated signals, it caught 39.4\% of 64QAM windows and 46.7\% of 8PSK and 16PSK windows, against 13.1\% and 9.6\% for a confidence-based reference, with about the same overall false-alarm rate. It missed one of six rules set in advance, with 16.2\% false alarms under Rayleigh fading against a limit of 15\%, and it caught less 4PAM than the reference. The next steps are a stronger treatment of multipath, a test for sparse signals assigned to dense patterns, and an evaluation on recorded signals.
+
+\section*{Data and Code Availability}
+The simulator, detector, locked plan, and evaluation code are available at [repository link]. All test signals can be regenerated from the seeds in the plan.
+
+\section*{Acknowledgment}
+% PLACEHOLDER: complete before submission.
+[Acknowledge the project guide, institution, and any support.] [IEEE policy: disclose any use of AI-generated content here, naming the system, the sections concerned, and the level of use.]
+
+\begin{thebibliography}{00}
+\bibitem{oshea2016}
+T. J. O'Shea, J. Corgan, and T. C. Clancy, ``Convolutional radio modulation recognition networks,'' in \emph{Proc. Int. Conf. Eng. Appl. Neural Netw. (EANN)}, 2016, pp. 213--226, doi: 10.1007/978-3-319-44188-7\_16.
+\bibitem{oshea2018}
+T. J. O'Shea, T. Roy, and T. C. Clancy, ``Over-the-air deep learning based radio signal classification,'' \emph{IEEE J. Sel. Topics Signal Process.}, vol. 12, no. 1, pp. 168--179, 2018, doi: 10.1109/JSTSP.2018.2797022.
+\bibitem{west2017}
+N. E. West and T. O'Shea, ``Deep architectures for modulation recognition,'' in \emph{Proc. IEEE Int. Symp. Dyn. Spectr. Access Netw. (DySPAN)}, 2017, pp. 1--6, doi: 10.1109/DySPAN.2017.7920754.
+\bibitem{scheirer}
+W. J. Scheirer, A. de Rezende Rocha, A. Sapkota, and T. E. Boult, ``Toward open set recognition,'' \emph{IEEE Trans. Pattern Anal. Mach. Intell.}, vol. 35, no. 7, pp. 1757--1772, 2013, doi: 10.1109/TPAMI.2012.256.
+\bibitem{geng}
+C. Geng, S.-J. Huang, and S. Chen, ``Recent advances in open set recognition: A survey,'' \emph{IEEE Trans. Pattern Anal. Mach. Intell.}, vol. 43, no. 10, pp. 3614--3631, 2021, doi: 10.1109/TPAMI.2020.2981604.
+\bibitem{hendrycks}
+D. Hendrycks and K. Gimpel, ``A baseline for detecting misclassified and out-of-distribution examples in neural networks,'' in \emph{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2017.
+\bibitem{lee}
+K. Lee, K. Lee, H. Lee, and J. Shin, ``A simple unified framework for detecting out-of-distribution samples and adversarial attacks,'' in \emph{Proc. Adv. Neural Inf. Process. Syst. (NeurIPS)}, vol. 31, 2018.
+\bibitem{bendale}
+A. Bendale and T. E. Boult, ``Towards open set deep networks,'' in \emph{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, 2016, pp. 1563--1572, doi: 10.1109/CVPR.2016.173.
+\bibitem{dobre}
+O. A. Dobre, A. Abdi, Y. Bar-Ness, and W. Su, ``Survey of automatic modulation classification techniques: Classical approaches and new trends,'' \emph{IET Commun.}, vol. 1, no. 2, pp. 137--156, 2007, doi: 10.1049/iet-com:20050176.
+\bibitem{wei}
+W. Wei and J. M. Mendel, ``Maximum-likelihood classification for digital amplitude-phase modulations,'' \emph{IEEE Trans. Commun.}, vol. 48, no. 2, pp. 189--193, 2000, doi: 10.1109/26.823550.
+\bibitem{swami}
+A. Swami and B. M. Sadler, ``Hierarchical digital modulation classification using cumulants,'' \emph{IEEE Trans. Commun.}, vol. 48, no. 3, pp. 416--429, 2000, doi: 10.1109/26.837045.
+\bibitem{oe}
+D. Hendrycks, M. Mazeika, and T. Dietterich, ``Deep anomaly detection with outlier exposure,'' in \emph{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2019.
+\bibitem{dhamija}
+A. R. Dhamija, M. G\"unther, and T. E. Boult, ``Reducing network agnostophobia,'' in \emph{Proc. Adv. Neural Inf. Process. Syst. (NeurIPS)}, vol. 31, 2018.
+\bibitem{ai}
+C. Ai \emph{et al.}, ``Open-set automatic modulation classification using deep metric learning and OpenMax,'' in \emph{Proc. IEEE 101st Veh. Technol. Conf. (VTC-Spring)}, 2025, pp. 1--5, doi: 10.1109/VTC2025-Spring65109.2025.11174756.
+\bibitem{soamc}
+C. Di, J. Ji, C. Sun, and L. Liang, ``SOAMC: A semi-supervised open-set recognition algorithm for automatic modulation classification,'' \emph{Electronics}, vol. 13, no. 21, Art. no. 4196, 2024, doi: 10.3390/electronics13214196.
+\bibitem{openicl}
+C. Yang, Z. Feng, S. Yang, and Q. Pan, ``Open-ICL: Open-set modulation classification via incremental contrastive learning,'' \emph{IEEE Trans. Neural Netw. Learn. Syst.}, vol. 36, no. 5, pp. 8853--8866, 2025, doi: 10.1109/TNNLS.2024.3414942.
+\bibitem{fsos}
+H. Zhang, F. Zhou, Q. Wu, and C. Yuen, ``FSOS-AMC: Few-shot open-set learning for automatic modulation classification,'' in \emph{Proc. 16th Int. Conf. Wireless Commun. Signal Process. (WCSP)}, 2024, pp. 746--751, doi: 10.1109/WCSP62071.2024.10826902.
+\bibitem{godard}
+D. N. Godard, ``Self-recovering equalization and carrier tracking in two-dimensional data communication systems,'' \emph{IEEE Trans. Commun.}, vol. 28, no. 11, pp. 1867--1875, 1980, doi: 10.1109/TCOM.1980.1094608.
+\bibitem{shalvi}
+O. Shalvi and E. Weinstein, ``New criteria for blind deconvolution of nonminimum phase systems (channels),'' \emph{IEEE Trans. Inf. Theory}, vol. 36, no. 2, pp. 312--321, 1990, doi: 10.1109/18.52478.
+\bibitem{tong}
+L. Tong, G. Xu, and T. Kailath, ``Blind identification and equalization based on second-order statistics: A time domain approach,'' \emph{IEEE Trans. Inf. Theory}, vol. 40, no. 2, pp. 340--349, 1994, doi: 10.1109/18.312157.
+\bibitem{bingham}
+E. Bingham and A. Hyv\"arinen, ``A fast fixed-point algorithm for independent component analysis of complex valued signals,'' \emph{Int. J. Neural Syst.}, vol. 10, no. 1, pp. 1--8, 2000, doi: 10.1142/S0129065700000028.
+\bibitem{novey}
+M. Novey and T. Adal{\i}, ``On extending the complex FastICA algorithm to noncircular sources,'' \emph{IEEE Trans. Signal Process.}, vol. 56, no. 5, pp. 2148--2154, 2008, doi: 10.1109/TSP.2007.911278.
+\bibitem{adamw}
+I. Loshchilov and F. Hutter, ``Decoupled weight decay regularization,'' in \emph{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2019.
+\bibitem{viterbi}
+A. J. Viterbi and A. M. Viterbi, ``Nonlinear estimation of PSK-modulated carrier phase with application to burst digital transmission,'' \emph{IEEE Trans. Inf. Theory}, vol. 29, no. 4, pp. 543--551, 1983, doi: 10.1109/TIT.1983.1056713.
+\bibitem{field}
+C. A. Field and A. H. Welsh, ``Bootstrapping clustered data,'' \emph{J. Roy. Stat. Soc. B}, vol. 69, no. 3, pp. 369--390, 2007, doi: 10.1111/j.1467-9868.2007.00593.x.
+\bibitem{osheawest}
+T. J. O'Shea and N. West, ``Radio machine learning dataset generation with GNU Radio,'' in \emph{Proc. GNU Radio Conf.}, vol. 1, 2016.
+\end{thebibliography}
+
+% PLACEHOLDER: replace each biography. Use IEEEbiography with a photo file if photos are supplied.
+\begin{IEEEbiographynophoto}{First A. Author}
+[Short biography: degree programme, institution, and research interests.]
+\end{IEEEbiographynophoto}
+\begin{IEEEbiographynophoto}{Second B. Author}
+[Short biography: degree programme, institution, and research interests.]
+\end{IEEEbiographynophoto}
+\begin{IEEEbiographynophoto}{Third C. Author}
+[Short biography: degree programme, institution, and research interests.]
+\end{IEEEbiographynophoto}
+\EOD
+\end{document}

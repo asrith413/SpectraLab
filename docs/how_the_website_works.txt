@@ -1,0 +1,152 @@
+================================================================================
+SPECTRALAB: HOW THE WEBSITE WORKS IN DETAIL
+================================================================================
+
+1. OVERVIEW & ARCHITECTURE
+--------------------------
+SpectraLab is built as a decoupled two-tier web application:
+  1) Frontend: Next.js 16.4.6 (App Router, static export) + React 19.2.7 +
+     TypeScript 5.9.3 + Tailwind CSS v4 + Plotly.js (`plotly.js-basic-dist-min`)
+     + Lucide icons.
+  2) Backend: FastAPI 0.141.1 (`services/api/app.py`) + SQLAlchemy 2.0.46 +
+     Alembic 1.18.4 + PyTorch 2.7.1 + NumPy/SciPy/scikit-learn, backed by
+     SQLite (local dev) or PostgreSQL (production), local filesystem or S3
+     artifact storage, and a local background dispatcher thread (dev) or
+     Celery + Redis workers (production).
+
+The TypeScript API client (`components/api.ts`) is strongly typed against
+`packages/api_client/schema.d.ts`, which is generated from FastAPI's OpenAPI
+specification (`packages/api_client/openapi.json`) via `openapi-typescript`
+and `openapi-fetch`.
+
+
+2. TWO OPERATING MODES
+----------------------
+The website supports two distinct modes so users can explore results even if
+the backend API is offline:
+
+A. Public Demo / Browser Pilot Mode (`/`, `/demo/`, `/research/`, `/methodology/`)
+   - Does NOT require the FastAPI backend or authentication.
+   - Runs a frozen CPU pilot (`public/pilot/`) and confirmation study
+     (`public/study/`) directly in the browser.
+   - Uses deterministic browser-side PRNG and portable forward-pass weights
+     so users can adjust SNR sliders, inspect waveforms, and run predictions
+     with zero server dependency.
+   - `/research/` hosts the Neural Network Explorer (`components/research-explorer.tsx`)
+     for inspecting model comparisons and research benchmarks.
+   - `/methodology/` (`components/methodology.tsx`) explains the signal model,
+     calibration rules, and evaluation metrics.
+
+B. Authenticated Research Workspace (`/app/` and `/app/[section]/`)
+   - Connects to the FastAPI backend at `/api/v1/...`.
+   - `app/app/[section]/page.tsx` statically generates 8 sub-routes via
+     `generateStaticParams()`:
+       * `/app/`             -> Workspace Overview (recent runs + latest metrics)
+       * `/app/signals/`     -> Signal Explorer (waveform & spectrum inspection)
+       * `/app/detection/`   -> Detection Lab (single-window & batch inference,
+                                threshold override, saved analyses)
+       * `/app/experiments/` -> Experiments (configure & launch training/eval runs)
+       * `/app/datasets/`    -> Datasets (upload/import NPY/NPZ + JSON manifest)
+       * `/app/models/`      -> Detector Models (browse & set active detector bundle)
+       * `/app/reports/`     -> Reports (request & download PDF/JSON/ZIP exports)
+       * `/app/methodology/` -> Methodology reference inside the app shell
+       * `/app/settings/`    -> Settings (workspace switcher, member roles, limits)
+
+
+3. UI SHELL, NAVIGATION & THEME (`components/shell.tsx`)
+--------------------------------------------------------
+- `Shell` provides the persistent sidebar, top breadcrumb bar, dark/light theme
+  toggle (persisted in `localStorage` under `"spectra-theme"`), and a
+  Command Palette (`Ctrl+K` / `Cmd+K`) for quick jumping across sections.
+- On narrow viewports (`<= 800px`), the sidebar turns into an accessible modal
+  drawer with focus trapping and Escape-to-close handling.
+- The sidebar switches seamlessly between Pilot Workspace (`/demo/`) and
+  Research Workspace (`/app/`).
+
+
+4. CONNECTION DISCOVERY & AUTHENTICATION (`components/api.ts` & `services/api/app.py`)
+---------------------------------------------------------------------------------------
+- On load, `initializeConnection()` fetches `/spectralab-config.json` (no-store,
+  4s timeout) to discover:
+    * `apiOrigin`: `"same-origin"` or an HTTPS/local HTTP origin. Falls back to
+      `NEXT_PUBLIC_SPECTRA_API` or `http://<localhost|127.0.0.1>:8000` in dev.
+    * `supabaseUrl` and `supabasePublishableKey`: validated client-side
+      (`sb_publishable_...` or JWT with `role === "anon"`).
+- **Authentication flow:**
+    * Production (`SPECTRA_ENV=production`): Browser signs in with Supabase Auth
+      and attaches `Authorization: Bearer <access_token>`. FastAPI verifies
+      `ES256`/`RS256` JWT signatures against Supabase's JWKS endpoint
+      (`/.well-known/jwks.json`), checking issuer, audience (`authenticated`),
+      expiry, and subject, then resolves workspace membership in `members`.
+    * Local Development (`SPECTRA_DEV_IDENTITY=1`): If no `Authorization` header
+      is sent, FastAPI automatically authenticates as `local-researcher`
+      (seeded by `python -m services.api.bootstrap`).
+    * Automatic Token Refresh: On a `401` response for `GET` requests or `POST`
+      requests carrying an `Idempotency-Key`, `components/api.ts` refreshes the
+      Supabase session once and retries the request.
+
+
+5. BACKEND API ENDPOINTS (`services/api/app.py`)
+------------------------------------------------
+All API routes (except middleware) sit under `/api/v1`:
+
+Health & Workspace Discovery:
+  - `GET /api/v1/health`      -> Checks DB connectivity (`SELECT 1`) & dev mode.
+  - `GET /api/v1/ready`       -> Checks DB schema, artifact storage, and Redis
+                                 (when `SPECTRA_EXECUTOR != "local"`).
+  - `GET /api/v1/workspaces`  -> Lists workspaces the caller belongs to.
+
+Workspace-Scoped Routes (`/api/v1/workspaces/{workspace}/...`):
+  - Settings & Members:
+      * `GET  /settings`         -> Role, active detector, members, upload limits.
+      * `POST /settings/members` -> Add/update workspace member roles.
+  - Experiments & Runs:
+      * `POST /experiments/pilot/runs` -> Launch training/eval job (202 Accepted,
+                                          supports `Idempotency-Key`).
+      * `GET  /runs`                   -> List experiment, report, and batch runs.
+      * `GET  /runs/{id_}`             -> Get single run status & config.
+      * `GET  /runs/{id_}/attempts`    -> Get worker attempt & lease history.
+      * `POST /runs/{id_}/cancel`      -> Request cancellation of a running job.
+      * `POST /runs/{id_}/retry`       -> Retry a failed/cancelled job.
+      * `GET  /runs/{id_}/events`      -> Server-Sent Events (SSE) stream of
+                                          real-time progress (`Last-Event-ID`
+                                          cursor supported; 5s polling fallback).
+      * `GET  /runs/{id_}/metrics`     -> Fetch committed evaluation & calibration
+                                          metrics for a succeeded run.
+      * `GET  /runs/{id_}/samples`     -> Paginated sample windows (up to 60/page).
+      * `GET  /runs/{id_}/samples/{sample_id}` -> Single sample I/Q & metadata.
+  - Datasets:
+      * `GET  /datasets`                 -> List imported datasets.
+      * `POST /datasets`                 -> Create dataset record.
+      * `POST /datasets/{id_}/finalize`  -> Upload NPY/NPZ + JSON manifest
+                                            (capped at 36 MiB request body /
+                                            32 MiB array limit, 10,000 windows).
+      * `GET  /datasets/{id_}/samples`   -> Inspect dataset sample windows.
+  - Models, Inference & Analyses:
+      * `GET  /models`                   -> List available detector bundles.
+      * `POST /models/active`            -> Set workspace's active detector bundle.
+      * `POST /models/{bundle}/infer`    -> Run real-time single-window inference.
+      * `POST /models/{bundle}/batches`  -> Queue bounded batch inference (up to 24).
+      * `POST /analyses`                 -> Save an analysis record (score, threshold
+                                            override, decision, bundle).
+      * `GET  /analyses` & `GET /analyses/{id_}` -> List or inspect saved analyses.
+  - Reports & Exports:
+      * `POST /reports`                  -> Queue a report export job.
+      * `GET  /reports/{id_}/{kind}`     -> Download generated report artifact.
+      * `GET  /batches/{id_}/{kind}`     -> Download batch inference results.
+
+
+6. RELIABLE JOB EXECUTION & STORAGE (`services/worker/jobs.py`, `services/api/storage.py`)
+------------------------------------------------------------------------------------------
+- **Transactional Outbox Pattern:** Launching an experiment, report, or batch
+  job writes the `runs` row, initial `events` row, and `outbox` record in a
+  single database transaction so no queued job is lost.
+- **Worker Leases & Retries:** A worker atomically claims a run, creates an
+  `attempts` record with a lease, and checks lease ownership at training safe
+  points. Outputs are written to immutable attempt-scoped artifact prefixes
+  before committing the manifest and `succeeded` state together. Expired leases
+  permit one automatic retry.
+- **Security Guards:** `BoundedRequestBody` middleware caps standard `POST`
+  bodies at 128 KiB and dataset `/finalize` uploads at 36 MiB. Every response
+  receives an `X-Request-ID` header and `Cache-Control: no-store`.
+================================================================================

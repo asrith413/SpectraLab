@@ -87,4 +87,4 @@ uv sync --frozen
 uv run python -m scripts.run_v8_pair configs/v8-pair-confirmation.json artifacts/v8-pair-replay
 ```
 
-The runner locks the plan and code, trains both models on every seed, and writes `results.json` only when all of them finish. Changing the plan or the locked code requires a new output directory. The recorded results are in [confirmation-results.json](benchmarks/v8/confirmation-results.json). Checkpoints and per-window predictions are not in the repository.
+The runner locks the plan and code, trains both models on every seed, and writes `results.json` only when all of them finish. Changing the plan or the locked code requires a new output directory. The recorded results are in [confirmation-results.json](benchmarks/v8/confirmation-results.json). The trained models and their per-window predictions are in `evidence/SpectraLab_V8_Models.zip`.
