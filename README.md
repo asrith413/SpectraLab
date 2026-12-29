@@ -84,6 +84,7 @@ Playwright creates an isolated temporary workspace and starts its own API on por
 
 ## Handoff
 
+- **[Complete project guide (PDF)](docs/SpectraLab_Project_Guide.pdf)**: how the project works, every website feature, the results and a definition of every term. Its sources are in [docs/guide/](docs/guide)
 - [Teammate guide](docs/SpectraLab_Teammate_Guide.txt)
 - Plain-text notes that cover the project up to V7: [what it does](docs/what_the_project_does.txt), [how the website works](docs/how_the_website_works.txt) and [viva questions](docs/viva_questions.txt)
 - [Architecture and deployment](docs/architecture.md)

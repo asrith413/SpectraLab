@@ -1,0 +1,74 @@
+[
+ {
+  "true": "16QAM",
+  "channel": "rician",
+  "nominal_snr": 18,
+  "estimated_snr": 18.0,
+  "echo": 0.9401785796685814,
+  "probabilities": [
+   0.1509000062942505,
+   0.1793999969959259,
+   0.6696000099182129
+  ],
+  "named": "16QAM",
+  "misfit_plain": 0.09296356580187236,
+  "misfit_corrected": 0.06664316098195343,
+  "rank": 0.7352941176470589,
+  "cutoff": 0.9047619047619048,
+  "flagged": false
+ },
+ {
+  "true": "64QAM",
+  "channel": "rician",
+  "nominal_snr": 18,
+  "estimated_snr": 17.768381331146472,
+  "echo": 0.49371119887354714,
+  "probabilities": [
+   0.16920000314712524,
+   0.11469999700784683,
+   0.7160999774932861
+  ],
+  "named": "16QAM",
+  "misfit_plain": 0.07593598543378878,
+  "misfit_corrected": 0.07149536881396776,
+  "rank": 1.0,
+  "cutoff": 0.9047619047619048,
+  "flagged": true
+ },
+ {
+  "true": "8PSK",
+  "channel": "rician",
+  "nominal_snr": 18,
+  "estimated_snr": 17.98022556210317,
+  "echo": 0.4588195518021326,
+  "probabilities": [
+   0.0013000000035390258,
+   0.9979000091552734,
+   0.0007999999797903001
+  ],
+  "named": "QPSK",
+  "misfit_plain": 0.17457815802801044,
+  "misfit_corrected": 0.16615073369214428,
+  "rank": 0.99,
+  "cutoff": 0.9047619047619048,
+  "flagged": true
+ },
+ {
+  "true": "4PAM",
+  "channel": "rayleigh",
+  "nominal_snr": 18,
+  "estimated_snr": 18.0,
+  "echo": 0.948115568283934,
+  "probabilities": [
+   0.3206000030040741,
+   0.2825999855995178,
+   0.3968000113964081
+  ],
+  "named": "16QAM",
+  "misfit_plain": 0.07445898932523556,
+  "misfit_corrected": 0.05314724453207286,
+  "rank": 0.5,
+  "cutoff": 0.9047619047619048,
+  "flagged": false
+ }
+]
